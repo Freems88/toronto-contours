@@ -36,14 +36,16 @@
              background:rgba(59,36,18,.92); color:#fff; border-radius:999px; padding:8px 16px; font-weight:600;
              pointer-events:none; opacity:0; transition:opacity .15s; white-space:nowrap; }
   #readout.on { opacity:1; }
-  #legend { margin-top:8px; font-size:12.5px; }
-  #legend .lg-title { color:#6b5a4a; margin-bottom:4px; }
-  #legend .lg-row { display:flex; flex-wrap:wrap; gap:4px 10px; }
+  #legend, .legend { margin-top:8px; font-size:12.5px; }
+  #legend .lg-title, .legend .lg-title { color:#6b5a4a; margin-bottom:4px; }
+  #legend .lg-row, .legend .lg-row { display:flex; flex-wrap:wrap; gap:4px 10px; }
   #legend em { font-style:normal; }
-  #legend i { display:inline-block; width:18px; height:5px; border-radius:3px; margin-right:5px; vertical-align:middle; }
+  #legend i, .legend i { display:inline-block; width:18px; height:5px; border-radius:3px; margin-right:5px; vertical-align:middle; }
+  .legend i.dash { height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#1f5fae 0 6px,transparent 6px 9px); }
+  .legend i.dot { height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#4a7fa8 0 2px,transparent 2px 5px); }
   #hint { font-size:12.5px; color:#6b5a4a; margin-top:6px; }
   .maplibregl-ctrl-attrib { font-size:11px; }
-  @media (max-width:520px) { #legend .lg-title, #legend em { display:none; } #legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } #hint { display:none; } }
+  @media (max-width:520px) { #legend .lg-title, #legend em, .legend .lg-title { display:none; } #legend .lg-row, .legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } #hint { display:none; } }
 </style>
 </head>
 <body>
@@ -59,6 +61,7 @@
     </div>
     <label class="toggle" id="hs-wrap" hidden><input type="checkbox" id="hs" checked> Hillshade</label>
     <label class="toggle" id="bike-wrap" hidden><input type="checkbox" id="bike"> Bike routes by steepness</label>
+    <label class="toggle" id="rivers-wrap" hidden><input type="checkbox" id="rivers"> Buried creeks</label>
   </div>
   <div id="legend" hidden aria-label="Bike route steepness legend">
     <div class="lg-title">Average grade of each ~50 m of the City cycling network</div>
@@ -70,7 +73,15 @@
       <span><i style="background:#c0392b"></i>9%+<em> very steep</em></span>
     </div>
   </div>
-  <div id="hint">Hover or tap to read the nearest contour or a bike route's grade. Zoom in for 1 m lines.</div>
+  <div id="rv-legend" class="legend" hidden aria-label="Buried creeks legend">
+    <div class="lg-title">Lost rivers: old creeks traced from historical maps, 1802–1949</div>
+    <div class="lg-row">
+      <span><i class="dash"></i>buried creek</span>
+      <span><i style="background:#3d7cc9;height:2px"></i>still above ground</span>
+      <span><i class="dot"></i>1882 shoreline</span>
+    </div>
+  </div>
+  <div id="hint">Hover or tap to read the nearest contour, a bike route's grade or a buried creek. Zoom in for 1 m lines.</div>
 </div>
 <div id="readout" aria-live="polite"></div>
 
@@ -85,6 +96,7 @@ const DATA_BASE = new URL("data/", location.href).href;
 const CONTOURS = DATA_BASE + "contours.pmtiles";
 const HILLSHADE = DATA_BASE + "hillshade.pmtiles";   // optional; hidden if missing
 const BIKE = DATA_BASE + "bike_grades.pmtiles";       // optional; hidden if missing
+const RIVERS = DATA_BASE + "lost_rivers.geojson";     // optional; hidden if missing
 // Set to true if you deploy the z/x/y directory export instead of PMTiles.
 const ZXY = false;
 const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
@@ -113,7 +125,9 @@ const map = new maplibregl.Map({
     'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar), ' +
     '<a href="https://open.canada.ca/en/open-government-licence-canada">OGL–Canada</a> · ' +
     'Boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
-    '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a>' },
+    '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a> · ' +
+    'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
+    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>' },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
@@ -185,6 +199,28 @@ map.on("load", async () => {
               "text-font": ["Noto Sans Regular"], "text-size": 11, "text-max-angle": 30 },
     paint: { "text-color": "#7a3510", "text-halo-color": "rgba(255,255,255,0.9)", "text-halo-width": 1.4 } });
 
+  // Buried creeks ("lost rivers"), dashed blue (only if the file exists)
+  try {
+    const r = await fetch(RIVERS);
+    if (!r.ok) throw new Error(r.status);
+    map.addSource("rivers", { type: "geojson", data: await r.json() });
+    const rw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 11, a, 14, b, 17, c];
+    const hidden = { visibility: "none", "line-join": "round" };
+    map.addLayer({ id: "rivers-shore", type: "line", source: "rivers", filter: ["==", ["get", "kind"], "shore1882"],
+      layout: { ...hidden, "line-cap": "round" },
+      paint: { "line-color": "#4a7fa8", "line-width": rw(1, 1.8, 3), "line-dasharray": [0.1, 2.2], "line-opacity": 0.9 } }, "c-hi");
+    map.addLayer({ id: "rivers-casing", type: "line", source: "rivers", filter: ["!=", ["get", "kind"], "shore1882"],
+      layout: hidden, paint: { "line-color": "#fff", "line-width": rw(3, 4.5, 8), "line-opacity": 0.75 } }, "c-hi");
+    map.addLayer({ id: "rivers-surface", type: "line", source: "rivers", filter: ["==", ["get", "kind"], "surface"],
+      layout: { ...hidden, "line-cap": "round" },
+      paint: { "line-color": "#3d7cc9", "line-width": rw(1, 1.8, 3.5), "line-opacity": 0.8 } }, "c-hi");
+    map.addLayer({ id: "rivers", type: "line", source: "rivers", filter: ["==", ["get", "kind"], "buried"],
+      layout: hidden,
+      paint: { "line-color": "#1f5fae", "line-width": rw(1.6, 2.6, 5), "line-dasharray": [2.2, 1.3] } }, "c-hi");
+    document.getElementById("rivers-wrap").hidden = false;
+    if (new URLSearchParams(location.search).get("rivers") === "1") { document.getElementById("rivers").checked = true; setRivers(true); }
+  } catch (e) { console.info("No buried creeks layer:", e.message); }
+
   // Bike routes coloured by grade (only if the file exists)
   try {
     const bk = new pmtiles.PMTiles(BIKE);
@@ -216,6 +252,14 @@ function setBike(on) {
   map.setPaintProperty("c1", "line-opacity", on ? 0.25 : ["interpolate", ["linear"], ["zoom"], 14.5, 0, 15.2, 0.55]);
 }
 document.getElementById("bike").addEventListener("change", e => setBike(e.target.checked));
+
+const RIVER_LAYERS = ["rivers-shore", "rivers-casing", "rivers-surface", "rivers"];
+function setRivers(on) {
+  if (!map.getLayer("rivers")) return;
+  for (const id of RIVER_LAYERS) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  document.getElementById("rv-legend").hidden = !on;
+}
+document.getElementById("rivers").addEventListener("change", e => setRivers(e.target.checked));
 
 // ---- Interval toggle -----------------------------------------------------
 function setInterval_(n) {
@@ -263,11 +307,32 @@ function bikeAt(point, radius) {
   const r = Math.min(radius, 14);
   return map.queryRenderedFeatures([[point.x - r, point.y - r], [point.x + r, point.y + r]], { layers: ["bike"] })[0] || null;
 }
+function riverAt(point, radius) {
+  if (!map.getLayer("rivers") || map.getLayoutProperty("rivers", "visibility") === "none") return null;
+  const r = Math.min(radius, 14);
+  const fs = map.queryRenderedFeatures([[point.x - r, point.y - r], [point.x + r, point.y + r]],
+    { layers: ["rivers", "rivers-surface", "rivers-shore"] });
+  return fs.find(f => f.properties.kind === "buried") || fs[0] || null;
+}
+function riverText(p) {
+  if (p.kind === "shore1882") return "Lake Ontario shoreline, about 1882";
+  if (p.kind === "surface") return "Historical creek, still above ground here";
+  const ys = [p.first, p.last].filter(Boolean), lo = Math.min(...ys), hi = Math.max(...ys);
+  const span = !ys.length ? "" : lo === hi ? `, on maps of ${lo}` : `, on maps ${lo}–${hi}`;
+  return `Buried creek${span}`;
+}
 function show(e, radius) {
   const b = bikeAt(e.point, radius);
   if (b) {
     const p = b.properties;
     readout.textContent = `${p.name || "Bike route"}: ${p.grade.toFixed(1)}% avg, max ${p.max_grade.toFixed(0)}%` + (p.bridge ? " (bridge)" : "");
+    readout.classList.add("on");
+    map.setFilter("c-hi", ["==", ["get", "elev"], -9999]);
+    return;
+  }
+  const rv = riverAt(e.point, radius);
+  if (rv) {
+    readout.textContent = riverText(rv.properties);
     readout.classList.add("on");
     map.setFilter("c-hi", ["==", ["get", "elev"], -9999]);
     return;
