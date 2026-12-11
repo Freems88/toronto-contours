@@ -6,9 +6,9 @@ GitHub Pages limits: published site ≤ 1 GB, any file ≤ 100 MB (a hard git li
 soft bandwidth of about 100 GB/month. GitHub Pages serves byte ranges, so PMTiles work
 there directly.
 
-1. Create a repository and put the contents of `site/` (including `site/data/*.pmtiles`)
-   on the publishing branch, or deploy with the official Pages Action.
-2. In Settings → Pages, pick the branch or Action.
+1. The workflow `.github/workflows/pages.yml` publishes `site/` (including `site/data/*.pmtiles`)
+   on every push to `main`. Live: https://freems88.github.io/toronto-contours/
+2. Settings → Pages → Source is set to *GitHub Actions*.
 3. Set `og:url` and `og:image` in `index.html` to absolute URLs.
 
 If a `.pmtiles` file ever exceeds 100 MB, use option B for that file, or split it by
