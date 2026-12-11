@@ -30,6 +30,10 @@ BUILD = ROOT / "build"
 # --- Data sources -----------------------------------------------------------
 HRDEM_DTM = ("/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/"
              "hrdem-mosaic-1m/8_2-mosaic-1m-dtm.tif")  # EPSG:3979, CGVD2013
+CYCLING_NETWORK_GPKG = (
+    "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
+    "abbe5ee3-e249-4f86-a219-f0022eaddcc9/resource/"
+    "8cacb2f1-f58e-473d-b5ae-bb0573029b64/download/cycling-network-2952.gpkg")
 TORONTO_BOUNDARY_ZIP = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/"
@@ -338,6 +342,151 @@ def hillshade(args):
     print("hillshade.pmtiles MB:", round(out.stat().st_size / 1e6, 1))
 
 
+# --- 7. Cycling network gradients ----------------------------------------
+GRADE_STEP_M = 2.0        # profile sample spacing
+GRADE_PROFILE_SMOOTH_M = 10.0   # moving average along the line
+GRADE_PIECE_M = 50.0      # target length of coloured pieces
+BRIDGE_WINDOW_M = 600.0   # longest bridge span we try to detect (Leaside, Bloor ~500 m)
+BRIDGE_EXTEND_M = 250.0   # look this far past each end, along the line's heading
+BRIDGE_MIN_DEPTH_M = 4.0  # dip under the deck that suggests a bridge
+BRIDGE_WALL_GRADE = 0.25  # steepest 15 m of the dip; ravine walls are, streets are not
+
+
+def _bridge_fill(z, step):
+    """Replace bridge dips with a straight deck.
+
+    The DTM is bare earth, so a bridge over a ravine looks like a plunge to the
+    valley floor and back. A dip is treated as a bridge when it is more than
+    BRIDGE_MIN_DEPTH_M below a chord no longer than BRIDGE_WINDOW_M AND its walls
+    are steeper than BRIDGE_WALL_GRADE (real streets and trails never are).
+    """
+    import numpy as np
+
+    n = len(z)
+    w = int(0.7 * BRIDGE_WINDOW_M / step)   # search window on each side
+    fill = z.copy()
+    for i in range(n):
+        lo, hi = max(0, i - w), min(n, i + w + 1)
+        left, right = z[lo:i + 1], z[i:hi]
+        a = lo + int(np.argmax(left)); b = i + int(np.argmax(right))
+        if a == i or b == i:
+            continue
+        chord = z[a] + (z[b] - z[a]) * (i - a) / (b - a)
+        if chord > fill[i]:
+            fill[i] = chord
+    depth = fill - z
+    out = z.copy()
+    bridged = np.zeros(n, bool)
+    run = np.flatnonzero(depth > BRIDGE_MIN_DEPTH_M)
+    if run.size:
+        groups = np.split(run, np.flatnonzero(np.diff(run) > 1) + 1)
+        for g in groups:
+            # climb out of the dip on both sides to the abutments (local highs)
+            a, b = g[0], g[-1]
+            # stop where the climb flattens out (< 3 %): that's the deck level
+            while a > 0 and z[a - 1] > z[a] + 0.03 * step: a -= 1
+            while b < n - 1 and z[b + 1] > z[b] + 0.03 * step: b += 1
+            if (b - a) * step > BRIDGE_WINDOW_M or b - a < 2:
+                continue
+            deck = z[a] + (z[b] - z[a]) * (np.arange(a, b + 1) - a) / (b - a)
+            if (deck - z[a:b + 1]).max() < BRIDGE_MIN_DEPTH_M:
+                continue
+            k = max(2, int(15 / step))
+            seg = z[a:b + 1]
+            wall = (np.abs(seg[k:] - seg[:-k]).max() / (k * step)) if len(seg) > k else 0
+            if wall > BRIDGE_WALL_GRADE:
+                out[a:b + 1] = np.maximum(z[a:b + 1], deck)
+                bridged[a:b + 1] = True
+    return out, bridged
+
+
+def bike_grades(args):
+    """Colour each piece of the City's cycling network by its average grade."""
+    import geopandas as gpd
+    import numpy as np
+    import rasterio
+    from shapely.geometry import LineString
+    from shapely.ops import substring
+
+    d = adir("city")
+    dem_path = d / "dtm_smooth.tif"
+    src_gpkg = BUILD / "cycling-network-2952.gpkg"
+    if not src_gpkg.exists():
+        print("downloading Cycling Network")
+        urllib.request.urlretrieve(CYCLING_NETWORK_GPKG, src_gpkg)
+    net = gpd.read_file(src_gpkg).to_crs(WORK_CRS).explode(index_parts=False)
+    net = net[net.length > 5]
+    k = max(1, int(round(GRADE_PROFILE_SMOOTH_M / GRADE_STEP_M)))
+    kernel = np.ones(k) / k
+    rows = []
+    with rasterio.open(dem_path) as dem:
+        for _, r in net.iterrows():
+            line = r.geometry
+            L = line.length
+            s = np.append(np.arange(0, L, GRADE_STEP_M), L)
+            pts = [line.interpolate(v) for v in s]
+            # Extend straight out past both ends, so a bridge that is its own
+            # segment still has its abutments inside the profile.
+            def heading(p, q):
+                v = np.array([q.x - p.x, q.y - p.y]); n = np.linalg.norm(v)
+                return v / n if n else np.zeros(2)
+            h0 = heading(line.interpolate(min(10, L)), pts[0])
+            h1 = heading(line.interpolate(max(L - 10, 0)), pts[-1])
+            ext = np.arange(GRADE_STEP_M, BRIDGE_EXTEND_M + 1e-6, GRADE_STEP_M)
+            pre = [(pts[0].x + h0[0] * e, pts[0].y + h0[1] * e) for e in ext[::-1]]
+            post = [(pts[-1].x + h1[0] * e, pts[-1].y + h1[1] * e) for e in ext]
+            xy = pre + [(p.x, p.y) for p in pts] + post
+            z = np.array([v[0] for v in dem.sample(xy)], float)
+            valid = z > -1000
+            if valid[len(pre):len(pre) + len(pts)].sum() < 2:
+                continue
+            idx = np.arange(len(z))
+            z = np.interp(idx, idx[valid], z[valid])
+            z, bridged = _bridge_fill(z, GRADE_STEP_M)
+            core = slice(len(pre), len(pre) + len(pts))
+            z, bridged = z[core], bridged[core]
+            if len(z) > k:
+                zp = np.pad(z, (k // 2, k - 1 - k // 2), mode="edge")
+                z = np.convolve(zp, kernel, mode="valid")
+            npieces = max(1, int(round(L / GRADE_PIECE_M)))
+            edges = np.linspace(0, L, npieces + 1)
+            for a, b in zip(edges[:-1], edges[1:]):
+                za, zb = np.interp([a, b], s, z)
+                sel = (s >= a) & (s <= b)
+                # steepest 20 m within the piece, so short ramps still show
+                ss, zz = s[sel], z[sel]
+                m = max(1, int(20 / GRADE_STEP_M))
+                steep = (np.max(np.abs(zz[m:] - zz[:-m])) / (m * GRADE_STEP_M)
+                         if len(zz) > m else abs(zb - za) / max(b - a, 1e-6))
+                rows.append({
+                    "grade": round(100 * abs(zb - za) / max(b - a, 1e-6), 1),
+                    "max_grade": round(100 * steep, 1),
+                    "up": 1 if zb > za else 0,      # 1 = uphill in line direction
+                    "bridge": int(bridged[sel].any()),
+                    "name": r.get("STREET_NAME") or "",
+                    "type": r.get("INFRA_HIGHORDER") or "",
+                    "geometry": substring(line, a, b),
+                })
+    out = gpd.GeoDataFrame(rows, crs=WORK_CRS).to_crs(4326)
+    fgb = d / "bike_grades.fgb"
+    if fgb.exists():
+        fgb.unlink()
+    out.to_file(fgb, driver="FlatGeobuf")
+    pm = d / "bike_grades.pmtiles"
+    run(["tippecanoe", "-q", "-f", "-o", pm, "-l", "bike", "-Z", 10, "-z", 16,
+         "-T", "grade:float", "-T", "max_grade:float", "-T", "up:int", "-T", "bridge:int",
+         "--no-feature-limit", "--no-tile-size-limit", "--buffer=8",
+         "-n", "Toronto cycling network gradients", fgb])
+    km = out.to_crs(WORK_CRS).length
+    bins = [0, 2, 4, 6, 9, 999]
+    hist = {f"{lo}-{hi}%": round(float(km[(out.grade >= lo) & (out.grade < hi)].sum() / 1000), 1)
+            for lo, hi in zip(bins[:-1], bins[1:])}
+    print(json.dumps({"pieces": len(out), "km": round(float(km.sum() / 1000), 1),
+                      "km_by_grade": hist,
+                      "bridged_pieces": int(out.bridge.sum()),
+                      "pmtiles_mb": round(pm.stat().st_size / 1e6, 2)}, indent=2))
+
+
 # --- Smoothing comparison crops -------------------------------------------
 def smoothing_crops(args):
     import geopandas as gpd
@@ -397,7 +546,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["boundary", "fetch", "smooth", "contour", "tiles",
-                                     "hillshade", "report", "smoothing-crops", "all"])
+                                     "hillshade", "report", "smoothing-crops", "bike-grades", "all"])
     ap.add_argument("--area", default="test", choices=list(AREAS))
     ap.add_argument("--hillshade", action="store_true", help="also build hillshade in `all`")
     ap.add_argument("--keep-zxy", action="store_true", help="keep the z/x/y directory export")
@@ -405,7 +554,8 @@ def main():
     args = ap.parse_args()
     fn = {"boundary": boundary, "fetch": fetch, "smooth": smooth, "contour": contour,
           "tiles": tiles, "hillshade": hillshade, "report": report,
-          "smoothing-crops": smoothing_crops, "all": all_steps}[args.step]
+          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades,
+          "all": all_steps}[args.step]
     fn(args)
 
 

@@ -36,9 +36,14 @@
              background:rgba(59,36,18,.92); color:#fff; border-radius:999px; padding:8px 16px; font-weight:600;
              pointer-events:none; opacity:0; transition:opacity .15s; white-space:nowrap; }
   #readout.on { opacity:1; }
+  #legend { margin-top:8px; font-size:12.5px; }
+  #legend .lg-title { color:#6b5a4a; margin-bottom:4px; }
+  #legend .lg-row { display:flex; flex-wrap:wrap; gap:4px 10px; }
+  #legend em { font-style:normal; }
+  #legend i { display:inline-block; width:18px; height:5px; border-radius:3px; margin-right:5px; vertical-align:middle; }
   #hint { font-size:12.5px; color:#6b5a4a; margin-top:6px; }
   .maplibregl-ctrl-attrib { font-size:11px; }
-  @media (max-width:520px) { #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } #hint { display:none; } }
+  @media (max-width:520px) { #legend .lg-title, #legend em { display:none; } #legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } #hint { display:none; } }
 </style>
 </head>
 <body>
@@ -53,8 +58,19 @@
       <button data-int="10" aria-pressed="false">10 m</button>
     </div>
     <label class="toggle" id="hs-wrap" hidden><input type="checkbox" id="hs" checked> Hillshade</label>
+    <label class="toggle" id="bike-wrap" hidden><input type="checkbox" id="bike"> Bike routes by steepness</label>
   </div>
-  <div id="hint">Hover or tap to read the nearest contour. Zoom in for 1 m lines.</div>
+  <div id="legend" hidden aria-label="Bike route steepness legend">
+    <div class="lg-title">Average grade of each ~50 m of the City cycling network</div>
+    <div class="lg-row">
+      <span><i style="background:#1a9850"></i>0–2%<em> flat</em></span>
+      <span><i style="background:#91cf60"></i>2–4%<em> gentle</em></span>
+      <span><i style="background:#f2c94c"></i>4–6%<em> moderate</em></span>
+      <span><i style="background:#f2994a"></i>6–9%<em> steep</em></span>
+      <span><i style="background:#c0392b"></i>9%+<em> very steep</em></span>
+    </div>
+  </div>
+  <div id="hint">Hover or tap to read the nearest contour or a bike route's grade. Zoom in for 1 m lines.</div>
 </div>
 <div id="readout" aria-live="polite"></div>
 
@@ -68,6 +84,7 @@ import * as maplibregl from "./vendor/maplibre-gl.mjs";
 const DATA_BASE = new URL("data/", location.href).href;
 const CONTOURS = DATA_BASE + "contours.pmtiles";
 const HILLSHADE = DATA_BASE + "hillshade.pmtiles";   // optional; hidden if missing
+const BIKE = DATA_BASE + "bike_grades.pmtiles";       // optional; hidden if missing
 // Set to true if you deploy the z/x/y directory export instead of PMTiles.
 const ZXY = false;
 const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
@@ -95,7 +112,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true, customAttribution:
     'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar), ' +
     '<a href="https://open.canada.ca/en/open-government-licence-canada">OGL–Canada</a> · ' +
-    'Boundary: <a href="https://open.toronto.ca/dataset/regional-municipal-boundary/">City of Toronto</a>, ' +
+    'Boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
     '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a>' },
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -168,8 +185,37 @@ map.on("load", async () => {
               "text-font": ["Noto Sans Regular"], "text-size": 11, "text-max-angle": 30 },
     paint: { "text-color": "#7a3510", "text-halo-color": "rgba(255,255,255,0.9)", "text-halo-width": 1.4 } });
 
+  // Bike routes coloured by grade (only if the file exists)
+  try {
+    const bk = new pmtiles.PMTiles(BIKE);
+    await bk.getHeader();
+    protocol.add(bk);
+    map.addSource("bike", { type: "vector", url: "pmtiles://" + BIKE });
+    const bw = ["interpolate", ["exponential", 1.5], ["zoom"], 11, 1.6, 14, 3.2, 17, 7];
+    map.addLayer({ id: "bike-casing", type: "line", source: "bike", "source-layer": "bike",
+      layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#fff", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11, 3.6, 14, 5.4, 17, 9.5], "line-opacity": 0.95 } }, "c-hi");
+    map.addLayer({ id: "bike", type: "line", source: "bike", "source-layer": "bike",
+      layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
+      paint: { "line-width": bw, "line-color": ["step", ["get", "grade"],
+        "#1a9850", 2, "#91cf60", 4, "#f2c94c", 6, "#f2994a", 9, "#c0392b"] } }, "c-hi");
+    document.getElementById("bike-wrap").hidden = false;
+    if (new URLSearchParams(location.search).get("bike") === "1") { document.getElementById("bike").checked = true; setBike(true); }
+  } catch (e) { console.info("No bike layer:", e.message); }
+
   setInterval_(Number(new URLSearchParams(location.search).get("int")) || 1);
 });
+
+function setBike(on) {
+  if (!map.getLayer("bike")) return;
+  for (const id of ["bike", "bike-casing"]) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  document.getElementById("legend").hidden = !on;
+  // Let the routes lead: fade contours while the bike layer is on.
+  map.setPaintProperty("c10", "line-opacity", on ? 0.45 : 0.9);
+  map.setPaintProperty("c5", "line-opacity", on ? 0.35 : ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.2, 0.75]);
+  map.setPaintProperty("c1", "line-opacity", on ? 0.25 : ["interpolate", ["linear"], ["zoom"], 14.5, 0, 15.2, 0.55]);
+}
+document.getElementById("bike").addEventListener("change", e => setBike(e.target.checked));
 
 // ---- Interval toggle -----------------------------------------------------
 function setInterval_(n) {
@@ -212,7 +258,20 @@ function nearest(point, radius) {
   }
   return best;
 }
+function bikeAt(point, radius) {
+  if (!map.getLayer("bike") || map.getLayoutProperty("bike", "visibility") === "none") return null;
+  const r = Math.min(radius, 14);
+  return map.queryRenderedFeatures([[point.x - r, point.y - r], [point.x + r, point.y + r]], { layers: ["bike"] })[0] || null;
+}
 function show(e, radius) {
+  const b = bikeAt(e.point, radius);
+  if (b) {
+    const p = b.properties;
+    readout.textContent = `${p.name || "Bike route"}: ${p.grade.toFixed(1)}% avg, max ${p.max_grade.toFixed(0)}%` + (p.bridge ? " (bridge)" : "");
+    readout.classList.add("on");
+    map.setFilter("c-hi", ["==", ["get", "elev"], -9999]);
+    return;
+  }
   const f = nearest(e.point, radius);
   if (!f) { readout.classList.remove("on"); map.setFilter("c-hi", ["==", ["get", "elev"], -9999]); return; }
   const z = f.properties.elev;

@@ -13,6 +13,7 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 |---|---|---|
 | 1 m bare-earth DTM | NRCan High Resolution Digital Elevation Model (HRDEM), CanElevation Series, `hrdem-mosaic-1m` (tile `8_2`), read from the public bucket `s3://canelevation-dem` (ca-central-1) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | City boundary | City of Toronto Open Data, *Regional Municipal Boundary* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
+| Cycling network | City of Toronto Open Data, *Cycling Network* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Basemap | OpenFreeMap (OpenMapTiles schema, © OpenStreetMap contributors) | ODbL |
 
 **Attribution (used on the map):**
@@ -73,6 +74,30 @@ in `build/<area>/`, and `make city` deletes `build/city` first.
 6. **hillshade (optional):** 2 m average, then `gdaldem hillshade -multidirectional`,
    web mercator, WebP MBTiles with overviews, then `pmtiles convert`.
 
+## Bike routes by steepness
+
+`make bike` (`python contours.py bike-grades`) takes the City of Toronto **Cycling Network**
+(Toronto Open Data, OGL–Toronto: 1,581 routes, 839 km) and colours it by grade, using the
+same smoothed 2023 DTM.
+
+- Each route gets a 2 m elevation profile, smoothed over 10 m and cut into pieces of
+  about 50 m. `grade` is the average climb over each piece, and `max_grade` is the
+  steepest 20 m inside it.
+- **Bridges:** the DTM is bare earth, so a bridge looks like a plunge into the ravine.
+  A dip more than 4 m deep with walls steeper than 25 % (the steepest 15 m) and shorter
+  than 600 m is treated as a bridge and replaced by a straight deck. Profiles are
+  extended 250 m past each end, so a bridge that is its own segment (the Bloor Viaduct,
+  the Leaside Bridge) still gets detected. Such pieces carry `bridge = 1`.
+- Legend classes: 0–2 % flat, 2–4 % gentle, 4–6 % moderate, 6–9 % steep, 9 %+ very
+  steep. These are common cycling-planning breakpoints, not an official City scale.
+- Result (Dec 2026): 76 % of the network is under 2 %, 1.3 % (11 km) is over 9 %.
+  The tiles are 3 MB.
+
+Limitations: route lines are only as accurate as the City's drawing of them. Where a
+trail runs along the foot or edge of a steep bank, a few metres' offset can
+inflate its grade. Small bridges, culverts and the odd bridge end can still show a short
+false steep blip. Direction isn't shown: the grade is the same both ways.
+
 ## Frontend
 
 `site/index.html` is self-contained. MapLibre and pmtiles are vendored in `site/vendor/`,
@@ -117,6 +142,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 | `contours.pmtiles` (z10–16) | **34.2 MB** |
 | same with max zoom z17 | 57.6 MB (not needed: z16 overzooms cleanly) |
 | `hillshade.pmtiles` (2 m, WebP, z11–16) | **21.5 MB** |
+| `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
 | z/x/y directory export (uncompressed .pbf) | 42.9 MB in 4,835 files, largest tile 142 KB |
 | DTM download from HRDEM | about 2.6 GB (2,811 COG blocks) |
 | Intermediate rasters in `build/city/` | about 3.3 GB (safe to delete) |
