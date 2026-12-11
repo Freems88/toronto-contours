@@ -1,0 +1,124 @@
+# Toronto contours, every metre
+
+A free, static, zoomable **1 m contour map of the City of Toronto**, built entirely
+from open data. There are no accounts and no server: one `index.html` plus PMTiles files.
+
+- **Contours:** 1 m lines, with heavier 5 m lines and labelled 10 m index lines
+- **Optional hillshade:** 2 m multidirectional shading
+- **Frontend:** MapLibre GL JS + the `pmtiles` protocol, OpenFreeMap Positron basemap (no API key)
+
+## Data sources and licence
+
+| Data | Source | Licence |
+|---|---|---|
+| 1 m bare-earth DTM | NRCan High Resolution Digital Elevation Model (HRDEM), CanElevation Series, `hrdem-mosaic-1m` (tile `8_2`), read from the public bucket `s3://canelevation-dem` (ca-central-1) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
+| City boundary | City of Toronto Open Data, *Regional Municipal Boundary* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
+| Basemap | OpenFreeMap (OpenMapTiles schema, © OpenStreetMap contributors) | ODbL |
+
+**Attribution (used on the map):**
+> Contains information licensed under the Open Government Licence – Canada (NRCan HRDEM).
+> Contains information licensed under the Open Government Licence – Toronto.
+> Basemap © OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors.
+
+### What the elevation data actually is (checked 2026-12-11)
+
+- **Lidar vintage:** every bit of land inside the city comes from a single lidar project,
+  **TRCA-GTA_2023**. Its STAC acquisition date is 2023-05-11. The only part of the
+  buffered city boundary filled by older data is about 457 ha of inner-harbour water
+  (from NRCAN-York_2019). That area sits at about 75.0 m and is masked out. The older
+  GTA2014 and GTA2015 projects never win anywhere inside the city.
+- **Horizontal CRS:** the source is EPSG:3979 (NAD83(CSRS) / Canada Atlas Lambert),
+  and the pipeline works in **EPSG:2952** (NAD83(CSRS) / MTM zone 10).
+- **Vertical datum:** **CGVD2013** orthometric heights, in metres (per the NRCan STAC
+  collection metadata). CGVD2013 heights in Toronto differ by a few decimetres
+  from older CGVD28 benchmarks and maps, so expect small offsets against older city
+  contour sets.
+
+Why EPSG:2952? MTM zone 10's central meridian (79.5° W) runs through Toronto, so scale
+distortion is under 1:10,000 everywhere in the city. A "1 m" pixel really is 1 m. It is
+also the City of Toronto's own working grid. UTM 17N would work just as well. I went with
+the local grid.
+
+## Rebuild from scratch (macOS)
+
+```sh
+brew install micromamba        # or use conda/mamba
+make env                       # conda-forge: GDAL, tippecanoe, go-pmtiles, rasterio, scipy…
+make test                      # ~1 min: Christie Pits -> Humber
+make crops                     # smoothing before/after PNGs in build/crops/
+make city                      # whole city: ~2.6 GB download, ~30–40 min on a laptop
+make site && make serve        # preview at http://localhost:8080
+```
+
+`python contours.py --help` lists the individual steps (`boundary`, `fetch`, `smooth`,
+`contour`, `tiles`, `hillshade`, `report`). Each step reads the previous step's output
+in `build/<area>/`, and `make city` deletes `build/city` first.
+
+### Pipeline
+
+1. **boundary:** download the Toronto boundary and buffer it by 100 m in EPSG:2952.
+2. **fetch:** download only the 512×512 blocks of the remote HRDEM COG that touch the
+   buffered boundary (2,811 blocks, about 2.6 GB). Then warp locally to EPSG:2952 at 1 m
+   (bilinear) and clip, giving `dtm.tif`, a COG.
+3. **smooth:** NaN-aware Gaussian blur with **sigma = 2 m** by default (`SIGMA=` to
+   change it). Pixels below 75.4 m (the Lake Ontario / harbour surface) are masked, so
+   the hydro-flattened water doesn't produce jittery contours.
+4. **contour:** `gdal_contour -i 1` gives the `elev`, `is_5m` and `is_10m` attributes,
+   then Douglas-Peucker simplification at 0.5 m, segments under 4 m dropped, and a
+   reprojection to EPSG:4326 (FlatGeobuf).
+5. **tiles:** tippecanoe writes a single layer `contours`. Zooms: 10 m lines from z10,
+   5 m lines from z13, 1 m lines from z15, max zoom z16 (MapLibre overzooms past that).
+   It writes one `contours.pmtiles` file, and the pipeline also measures a z/x/y
+   directory export.
+6. **hillshade (optional):** 2 m average, then `gdaldem hillshade -multidirectional`,
+   web mercator, WebP MBTiles with overviews, then `pmtiles convert`.
+
+## Frontend
+
+`site/index.html` is self-contained. MapLibre and pmtiles are vendored in `site/vendor/`,
+so it needs no CDN. Settings sit at the top of the script:
+
+- `DATA_BASE` is where the `.pmtiles` live: `site/data/` by default, or an R2 URL.
+- `ZXY = true` serves a z/x/y directory instead of PMTiles.
+- The URL hash `#map=zoom/lat/lng` keeps the position for sharing.
+  `?int=5` or `?int=10` opens with that interval.
+- OG tags: set `og:url` and an absolute `og:image` URL when you deploy.
+  Social sites need absolute URLs.
+
+## Hosting
+
+See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and CORS setup.
+
+## Known limitations
+
+- **Lidar vintage:** the surface is spring 2023. Construction since then (new
+  subdivisions, the Ontario Line, Port Lands re-naturalisation, the new Don mouth) isn't
+  reflected.
+- **Vertical accuracy:** HRDEM lidar DTMs are typically about ±0.1–0.2 m RMSE in open
+  terrain, and worse under dense vegetation and on steep ravine walls. On flat ground a
+  1 m contour can move tens of metres sideways when the surface shifts by 10 cm. **Treat
+  the 1 m lines as illustrative, not survey-grade.** Don't use them for drainage design,
+  flood-risk or property decisions.
+- **Smoothing effects:** the Gaussian blur (sigma 2 m) removes curb, kerb and tree-pit
+  jitter. It also rounds sharp breaks: the tops and toes of ravine walls, retaining
+  walls, rail cuttings and road embankments are softened by a few metres, and features
+  narrower than about 4 m (ditches, narrow berms) mostly vanish.
+- **Bare-earth artefacts:** the DTM interpolates under buildings and bridges, so
+  contours run smoothly through buildings, and underpasses and bridge decks don't appear.
+  Hydro-flattened ponds and rivers show as flat areas.
+- **Water:** anything below 75.4 m is masked, which hides the lowest beach strips along
+  the lakeshore and Toronto Islands. Lake level varies about ±0.5 m from year to year.
+- **Edges:** the clip extends 100 m past the city limit, and lines stop abruptly there.
+
+## Output sizes (full city, sigma 2 m, built 2026-12-11)
+
+| Output | Size |
+|---|---|
+| `contours.pmtiles` (z10–16) | **34.2 MB** |
+| same with max zoom z17 | 57.6 MB (not needed: z16 overzooms cleanly) |
+| `hillshade.pmtiles` (2 m, WebP, z11–16) | **21.5 MB** |
+| z/x/y directory export (uncompressed .pbf) | 42.9 MB in 4,835 files, largest tile 142 KB |
+| DTM download from HRDEM | about 2.6 GB (2,811 COG blocks) |
+| Intermediate rasters in `build/city/` | about 3.3 GB (safe to delete) |
+
+Everything is far below GitHub Pages' limits (1 GB site, 100 MB per file), so R2 is optional.
