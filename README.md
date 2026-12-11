@@ -14,11 +14,13 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 | 1 m bare-earth DTM | NRCan High Resolution Digital Elevation Model (HRDEM), CanElevation Series, `hrdem-mosaic-1m` (tile `8_2`), read from the public bucket `s3://canelevation-dem` (ca-central-1) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | City boundary | City of Toronto Open Data, *Regional Municipal Boundary* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Cycling network | City of Toronto Open Data, *Cycling Network* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
+| Buried creeks ("lost rivers") and 1882 shoreline | Marcel Fortin, U of T Map & Data Library, with the Lost Rivers project and Geohistory-Géohistoire Canada: [*Lost Rivers -- Disappearing Rivers of Toronto*](https://doi.org/10.5683/SP2/2AHETH), Borealis, 2017 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Basemap | OpenFreeMap (OpenMapTiles schema, © OpenStreetMap contributors) | ODbL |
 
 **Attribution (used on the map):**
 > Contains information licensed under the Open Government Licence – Canada (NRCan HRDEM).
 > Contains information licensed under the Open Government Licence – Toronto.
+> Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0.
 > Basemap © OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors.
 
 ### What the elevation data actually is (checked 2026-12-11)
@@ -98,6 +100,30 @@ trail runs along the foot or edge of a steep bank, a few metres' offset can
 inflate its grade. Small bridges, culverts and the odd bridge end can still show a short
 false steep blip. Direction isn't shown: the grade is the same both ways.
 
+## Buried creeks (lost rivers)
+
+`make rivers` (`python contours.py lost-rivers`) downloads the Lost Rivers geodatabase from
+Borealis (4 MB) and writes `site/data/lost_rivers.geojson` (0.4 MB), which the map loads
+directly. It uses the latest "best interpreted" network in that geodatabase
+(`BI_Lost_Rivers_20170705`, a revision of the May 2017 shapefile published alongside it),
+plus the 1882 lake shoreline (`MDL_1882_Shoreline_wDon_WAMS`).
+
+- `kind`: `buried` (dashed), `surface` (creek still shown on the 2017 map, thin solid) or
+  `shore1882` (dotted).
+- `first` is the earliest map the creek was traced from, `last` the last topographic map
+  (NTS) that still showed it. The readout says "on maps 1851–1931". 0 means unknown.
+- `sources` lists the historical maps each piece was traced from (Chewett 1827, Fleming
+  1851, Speight & Van Nostrand 1886, NTS sheets 1909–1949 and others).
+- Result: 429 pieces, about 306 km of buried creek, covering the area from
+  roughly the Humber to Warden Avenue and from the lake up to about Highway 401. The data has no creek names.
+- The GeoJSON is a derivative of a CC BY-NC-SA 4.0 dataset, so that file is shared
+  under the same licence (non-commercial, attribution, share-alike). The rest of the
+  repository's code and data is unaffected.
+
+Limitations: historical surveys are hand-drawn and georeferenced, so expect lines tens of
+metres off, especially in the older maps. They show where a creek used to run, not where
+a sewer runs today.
+
 ## Frontend
 
 `site/index.html` is self-contained. MapLibre and pmtiles are vendored in `site/vendor/`,
@@ -106,7 +132,8 @@ so it needs no CDN. Settings sit at the top of the script:
 - `DATA_BASE` is where the `.pmtiles` live: `site/data/` by default, or an R2 URL.
 - `ZXY = true` serves a z/x/y directory instead of PMTiles.
 - The URL hash `#map=zoom/lat/lng` keeps the position for sharing.
-  `?int=5` or `?int=10` opens with that interval.
+  `?int=5` or `?int=10` opens with that interval. `?bike=1` and `?rivers=1` open with
+  those layers on.
 - OG tags: set `og:url` and an absolute `og:image` URL when you deploy.
   Social sites need absolute URLs.
 
@@ -143,6 +170,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 | same with max zoom z17 | 57.6 MB (not needed: z16 overzooms cleanly) |
 | `hillshade.pmtiles` (2 m, WebP, z11–16) | **21.5 MB** |
 | `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
+| `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
 | z/x/y directory export (uncompressed .pbf) | 42.9 MB in 4,835 files, largest tile 142 KB |
 | DTM download from HRDEM | about 2.6 GB (2,811 COG blocks) |
 | Intermediate rasters in `build/city/` | about 3.3 GB (safe to delete) |

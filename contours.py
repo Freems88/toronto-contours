@@ -34,6 +34,11 @@ CYCLING_NETWORK_GPKG = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "abbe5ee3-e249-4f86-a219-f0022eaddcc9/resource/"
     "8cacb2f1-f58e-473d-b5ae-bb0573029b64/download/cycling-network-2952.gpkg")
+# U of T Map & Data Library, "Lost Rivers -- Disappearing Rivers of Toronto"
+# (Borealis doi:10.5683/SP2/2AHETH, CC BY-NC-SA 4.0). LR_Toronto_Composite.gdb.tar
+LOST_RIVERS_GDB_TAR = "https://borealisdata.ca/api/access/datafile/286109"
+LOST_RIVERS_LAYER = "BI_Lost_Rivers_20170705"        # latest "best interpreted" network
+SHORELINE_LAYER = "MDL_1882_Shoreline_wDon_WAMS"     # 1882 / 1891 lake shore
 TORONTO_BOUNDARY_ZIP = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/"
@@ -488,6 +493,65 @@ def bike_grades(args):
 
 
 # --- Smoothing comparison crops -------------------------------------------
+def lost_rivers(args):
+    """Buried creeks ("lost rivers") and the 1882 shoreline as one small GeoJSON."""
+    import tarfile
+    import zipfile as zf
+    import geopandas as gpd
+    import pandas as pd
+
+    gdb = BUILD / "lost_rivers" / "LR_Toronto_Composite.gdb"
+    if not gdb.exists():
+        gdb.parent.mkdir(parents=True, exist_ok=True)
+        tar = gdb.parent / "LR_Toronto_Composite.gdb.tar"
+        print("downloading Lost Rivers geodatabase (Borealis)")
+        urllib.request.urlretrieve(LOST_RIVERS_GDB_TAR, tar)
+        with tarfile.open(tar) as t:
+            t.extractall(gdb.parent, filter="data")
+        with zf.ZipFile(gdb.parent / "LR_Toronto_Composite.gdb.zip") as z:
+            z.extractall(gdb.parent)
+
+    def year(v):
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            return 0
+        return v if 1700 < v < 2100 else 0
+
+    r = gpd.read_file(gdb, layer=LOST_RIVERS_LAYER).to_crs(WORK_CRS)
+    r = r[r.geometry.notna() & ~r.geometry.is_empty]
+    out = []
+    for _, f in r.iterrows():
+        yrs = [y for y in (year(f.map1date), year(f.map2date), year(f.map3date)) if y]
+        last = year(f.lastNTS)
+        src = " / ".join(s.strip() for s in str(f.sourcelaye or "").split("/") if s.strip())
+        out.append({"kind": "surface" if last >= 2000 else "buried",
+                    "first": min(yrs) if yrs else 0,
+                    "last": last if last < 2000 else 0,
+                    "sources": src, "geometry": f.geometry})
+    rivers = gpd.GeoDataFrame(out, crs=WORK_CRS)
+
+    sh = gpd.read_file(gdb, layer=SHORELINE_LAYER).to_crs(WORK_CRS)
+    sh = gpd.GeoDataFrame({"kind": "shore1882", "first": 1882, "last": 0, "sources": "",
+                           "geometry": sh.geometry.union_all()}, index=[0], crs=WORK_CRS)
+
+    g = pd.concat([rivers, sh], ignore_index=True)
+    g["geometry"] = g.geometry.simplify(1.0)
+    g = g.explode(index_parts=False)
+    g = g[g.length > 2].to_crs("EPSG:4326")
+    dst = ROOT / "site" / "data" / "lost_rivers.geojson"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    gj = json.loads(g.to_json(drop_id=True))
+    for f in gj["features"]:
+        f["geometry"]["coordinates"] = [[round(x, 6), round(y, 6)] for x, y, *_ in
+                                        f["geometry"]["coordinates"]]
+    dst.write_text(json.dumps(gj, separators=(",", ":")))
+    b = rivers[rivers.kind == "buried"]
+    print(f"{len(b)} buried pieces, {b.length.sum() / 1000:.0f} km; "
+          f"{(rivers.kind == 'surface').sum()} still on the surface; "
+          f"{dst.stat().st_size / 1e6:.2f} MB -> {dst}")
+
+
 def smoothing_crops(args):
     import geopandas as gpd
     import matplotlib
@@ -546,7 +610,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["boundary", "fetch", "smooth", "contour", "tiles",
-                                     "hillshade", "report", "smoothing-crops", "bike-grades", "all"])
+                                     "hillshade", "report", "smoothing-crops", "bike-grades", "lost-rivers", "all"])
     ap.add_argument("--area", default="test", choices=list(AREAS))
     ap.add_argument("--hillshade", action="store_true", help="also build hillshade in `all`")
     ap.add_argument("--keep-zxy", action="store_true", help="keep the z/x/y directory export")
@@ -554,7 +618,7 @@ def main():
     args = ap.parse_args()
     fn = {"boundary": boundary, "fetch": fetch, "smooth": smooth, "contour": contour,
           "tiles": tiles, "hillshade": hillshade, "report": report,
-          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades,
+          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades, "lost-rivers": lost_rivers,
           "all": all_steps}[args.step]
     fn(args)
 
