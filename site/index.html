@@ -107,6 +107,20 @@
   #crosshair { position:fixed; z-index:1; left:50%; top:50%; width:28px; height:28px; margin:-14px 0 0 -14px; pointer-events:none; display:none; }
   body.kbd-map #crosshair { display:block; }
   .maplibregl-canvas:focus-visible { outline:3px solid var(--accent); outline-offset:-3px; }
+  .title-btns { display:flex; gap:2px; flex:none; }
+  .print-box { margin-top:8px; border-top:1px solid #e7e1d7; padding-top:8px; }
+  .pb-title { font-weight:600; margin-bottom:6px; }
+  .pb-row { display:flex; align-items:center; gap:8px; margin:6px 0; flex-wrap:wrap; }
+  .pb-lbl { width:46px; font-size:13px; color:#6b5a4a; }
+  .pb-row .seg button { padding:6px 10px; min-height:34px; }
+  .pb-switch { border-top:1px solid #f0ebe3; margin-top:4px; }
+  .pb-note { font-size:12.5px; color:#6b5a4a; margin:4px 0 8px; }
+  .pb-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .pb-go { border:0; border-radius:9px; background:var(--accent); color:#fff; font:inherit; font-weight:600; padding:9px 16px; min-height:40px; cursor:pointer; }
+  .pb-go:disabled { opacity:.6; cursor:progress; }
+  .pb-go:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #pb-status { font-size:13px; color:#6b5a4a; }
+  #pb-status a { color:var(--accent); font-weight:600; }
   @media (max-width:520px) { #legend .lg-title, #legend em, .legend .lg-title { display:none; } #legend .lg-row, .legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } .layer-row small { display:none; } #hint { display:none; } }
 </style>
 </head>
@@ -118,9 +132,14 @@
 <section class="panel" aria-labelledby="title">
   <div class="title-row">
   <h1 id="title">Toronto contours, every metre</h1>
+  <div class="title-btns">
   <button type="button" class="icon-btn" id="search-btn" aria-expanded="false" aria-controls="search-box" aria-label="Find a place" title="Find a place">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
   </button>
+  <button type="button" class="icon-btn" id="print-btn" aria-expanded="false" aria-controls="print-box" aria-label="Save a print-quality image" title="Save a print-quality image">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>
+  </button>
+  </div>
   </div>
   <p class="sr-only">This map shows the height of the ground across Toronto as contour lines. To hear the height of a place, use the
     Find a place button and type an address, a street corner such as Bloor and Christie, or a place name. You can also move into the map
@@ -143,6 +162,29 @@
            aria-describedby="search-help" placeholder="Address, corner or place" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
     <span id="search-help" class="sr-only">For example 100 Queen St W, Bloor and Christie, or High Park. Use the up and down arrows to pick a result, then Enter.</span>
     <ul id="search-results" role="listbox" aria-label="Places found" hidden></ul>
+  </div>
+  <div id="print-box" class="print-box" role="group" aria-labelledby="print-title" hidden>
+    <div class="pb-title" id="print-title">Print-quality image of this view</div>
+    <div class="pb-row"><span class="pb-lbl" id="pb-paper-lbl">Paper</span>
+      <div class="seg" role="group" aria-labelledby="pb-paper-lbl">
+        <button type="button" data-paper="letter" aria-pressed="true">Letter</button>
+        <button type="button" data-paper="a4" aria-pressed="false">A4</button>
+        <button type="button" data-paper="tabloid" aria-pressed="false">11×17</button>
+        <button type="button" data-paper="a3" aria-pressed="false">A3</button>
+      </div>
+    </div>
+    <div class="pb-row"><span class="pb-lbl" id="pb-ori-lbl">Shape</span>
+      <div class="seg" role="group" aria-labelledby="pb-ori-lbl">
+        <button type="button" data-ori="p" aria-pressed="true">Portrait</button>
+        <button type="button" data-ori="l" aria-pressed="false">Landscape</button>
+      </div>
+    </div>
+    <label class="layer-row pb-switch"><span class="txt">Streets and place names<small>Off for contours alone, nice for endpapers</small></span><input type="checkbox" role="switch" id="pb-streets" checked></label>
+    <p class="pb-note" id="pb-note"></p>
+    <div class="pb-actions">
+      <button type="button" class="pb-go" id="pb-go">Save image</button>
+      <span id="pb-status" role="status" aria-live="polite"></span>
+    </div>
   </div>
   <div id="layers-menu" class="layers-menu" role="group" aria-label="Map layers" hidden>
     <label class="layer-row" id="hs-wrap" hidden><span class="sw sw-hs" aria-hidden="true"></span><span class="txt">Hillshade<small>Shaded relief under the lines</small></span><input type="checkbox" role="switch" id="hs" checked></label>
@@ -425,7 +467,7 @@ document.getElementById("hs").addEventListener("change", e => { setHillshade(e.t
 const layersBtn = document.getElementById("layers-btn");
 const layersMenu = document.getElementById("layers-menu");
 function showLayerRow(id) { document.getElementById(id).hidden = false; layersBtn.hidden = false; }
-function openLayers(open) { layersMenu.hidden = !open; layersBtn.setAttribute("aria-expanded", String(open)); }
+function openLayers(open) { layersMenu.hidden = !open; layersBtn.setAttribute("aria-expanded", String(open)); if (open) openPrint(false); }
 layersBtn.addEventListener("click", () => openLayers(layersMenu.hidden));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !layersMenu.hidden) { openLayers(false); layersBtn.focus(); } });
 // Tapping or dragging the map tucks the menus away so the map stays clear.
@@ -754,7 +796,7 @@ let found = [], active = -1, searchSeq = 0, searchTimer = 0;
 function openSearch(open) {
   searchBox.hidden = !open;
   searchBtn.setAttribute("aria-expanded", String(open));
-  if (open) { searchInput.focus(); loadIndex().catch(() => {}); }
+  if (open) { openPrint(false); searchInput.focus(); loadIndex().catch(() => {}); }
   else closeResults();
 }
 function closeResults() { resultsEl.hidden = true; searchInput.setAttribute("aria-expanded", "false"); searchInput.removeAttribute("aria-activedescendant"); active = -1; }
@@ -829,6 +871,129 @@ searchInput.addEventListener("keydown", e => {
 document.addEventListener("keydown", e => {
   if (e.key === "/" && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) { e.preventDefault(); openSearch(true); }
 });
+// ---- Print-quality image ---------------------------------------------------
+// Renders the current view again in a hidden map at 300 dpi for the chosen
+// paper size, entirely in the browser: nothing big is hosted, and only the
+// tiles for this view are fetched.
+const printBtn = document.getElementById("print-btn");
+const printBox = document.getElementById("print-box");
+const pbNote = document.getElementById("pb-note");
+const pbStatus = document.getElementById("pb-status");
+const pbGo = document.getElementById("pb-go");
+const PAPERS = { letter: [8.5, 11, "Letter"], a4: [8.27, 11.69, "A4"], tabloid: [11, 17, "11x17"], a3: [11.69, 16.54, "A3"] };
+const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain"]);
+let paper = "letter", landscape = innerWidth > innerHeight, printing = false, lastURL = null;
+
+function glLimit() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2") || document.createElement("canvas").getContext("webgl");
+    const v = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    const n = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE), v[0], v[1]);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return n;
+  } catch (e) { return 4096; }
+}
+let maxDim = 0;
+function printSize() {
+  maxDim ||= glLimit();
+  let [w, h, name] = PAPERS[paper];
+  if (landscape) [w, h] = [h, w];
+  // Phones (and iPads) cap canvases near 16.7 million pixels; desktops go further.
+  const maxArea = matchMedia("(pointer:coarse)").matches ? 16.7e6 : 40e6;
+  const dpi = Math.min(300, Math.floor(maxDim / Math.max(w, h)), Math.floor(Math.sqrt(maxArea / (w * h))));
+  return { w, h, name, dpi, W: Math.round(w * dpi), H: Math.round(h * dpi) };
+}
+function updatePrintUI() {
+  document.querySelectorAll("[data-paper]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.paper === paper)));
+  document.querySelectorAll("[data-ori]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.ori === "l") === landscape)));
+  const z = printSize();
+  pbNote.textContent = `${z.W.toLocaleString()} × ${z.H.toLocaleString()} px PNG at ${z.dpi} dpi` +
+    (z.dpi < 300 ? " (the most this device can draw)" : "") +
+    ". It shows the middle of your screen with the layers you have on; zoom in close for 1 m lines.";
+}
+function openPrint(open) {
+  printBox.hidden = !open;
+  printBtn.setAttribute("aria-expanded", String(open));
+  if (open) { openSearch(false); openLayers(false); updatePrintUI(); }
+}
+printBtn.addEventListener("click", () => openPrint(printBox.hidden));
+document.querySelectorAll("[data-paper]").forEach(b => b.addEventListener("click", () => { paper = b.dataset.paper; updatePrintUI(); }));
+document.querySelectorAll("[data-ori]").forEach(b => b.addEventListener("click", () => { landscape = b.dataset.ori === "l"; updatePrintUI(); }));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !printBox.hidden && !printing) { openPrint(false); printBtn.focus(); } });
+
+function credits(streets) {
+  const on = id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none";
+  const c = ["Contours: NRCan HRDEM, 2023 lidar, Open Government Licence – Canada"];
+  if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto");
+  if (on("rivers")) c.push("Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0");
+  if (streets && Object.values(map.getStyle().sources).some(s => s.type === "vector" && !String(s.url || "").startsWith("pmtiles:")))
+    c.push("Streets: © OpenMapTiles © OpenStreetMap contributors");
+  return ["Toronto contours, every metre · freems88.github.io/toronto-contours", c.join(" · ")];
+}
+// Tell printing apps the image's real size by writing its dpi into the PNG.
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+async function withDpi(blob, dpi) {
+  const png = new Uint8Array(await blob.arrayBuffer());
+  const ppm = Math.round(dpi / 0.0254), chunk = new Uint8Array(21), dv = new DataView(chunk.buffer);
+  dv.setUint32(0, 9); chunk.set([112, 72, 89, 115], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
+  let c = 0xffffffff; for (let i = 4; i < 17; i++) c = CRC[(c ^ chunk[i]) & 255] ^ (c >>> 8);
+  dv.setUint32(17, (c ^ 0xffffffff) >>> 0);
+  return new Blob([png.subarray(0, 33), chunk, png.subarray(33)], { type: "image/png" });
+}
+
+async function savePrint() {
+  if (printing) return;
+  printing = true; pbGo.disabled = true; pbStatus.textContent = "Drawing… this can take up to a minute.";
+  const z = printSize(), streets = document.getElementById("pb-streets").checked;
+  const cssW = Math.round(z.w * 96), cssH = Math.round(z.h * 96);
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = `position:fixed;left:${-cssW - 50}px;top:0;width:${cssW}px;height:${cssH}px;pointer-events:none`;
+  document.body.append(box);
+  const style = map.getStyle();
+  if (!streets) style.layers = style.layers.filter(l => l.type === "background" || OUR_SOURCES.has(l.source));
+  // Fill the paper with the middle of the screen view.
+  const c = map.getContainer();
+  const zoom = Math.min(19, map.getZoom() + Math.log2(Math.max(cssW / c.clientWidth, cssH / c.clientHeight)));
+  let pm;
+  try {
+    pm = new maplibregl.Map({ container: box, style, center: map.getCenter(), zoom, bearing: map.getBearing(), pitch: map.getPitch(),
+      maxPitch: 75, interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: z.dpi / 96,
+      maxCanvasSize: [maxDim, maxDim], canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true } });
+    await new Promise((res, rej) => { pm.once("idle", res); setTimeout(() => rej(new Error("timed out loading the map")), 180000); });
+    const src = pm.getCanvas(), W = src.width, H = src.height;
+    const out = document.createElement("canvas"); out.width = W; out.height = H;
+    const ctx = out.getContext("2d");
+    ctx.drawImage(src, 0, 0);
+    // Credit line, about 6.5 pt, bottom right.
+    const fs = Math.round(6.5 / 72 * z.dpi), pad = Math.round(fs * 0.7), lines = credits(streets);
+    ctx.font = `${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    const tw = Math.max(...lines.map(t => ctx.measureText(t).width));
+    const bw = tw + pad * 2, bh = fs * 1.35 * lines.length + pad * 1.4;
+    ctx.fillStyle = "rgba(244,241,234,0.88)";
+    ctx.fillRect(W - bw - pad, H - bh - pad, bw, bh);
+    ctx.fillStyle = "#3b2412"; ctx.textBaseline = "top";
+    lines.forEach((t, i) => ctx.fillText(t, W - bw - pad + pad, H - bh - pad + pad * 0.7 + i * fs * 1.35));
+    const blob = await new Promise(r => out.toBlob(r, "image/png"));
+    if (!blob) throw new Error("this device couldn't make an image that large");
+    const file = await withDpi(blob, Math.round(W / z.w));
+    out.width = out.height = 0;
+    if (lastURL) URL.revokeObjectURL(lastURL);
+    lastURL = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.href = lastURL; a.download = `toronto-contours-${z.name}-${landscape ? "landscape" : "portrait"}.png`;
+    a.textContent = "Download again";
+    a.click();
+    pbStatus.replaceChildren(`Saved, ${(file.size / 1e6).toFixed(1)} MB. `, a);
+  } catch (e) {
+    console.warn("Print image failed:", e);
+    pbStatus.textContent = `Sorry, that didn't work (${e.message}). Try a smaller paper size.`;
+  } finally {
+    pm?.remove(); box.remove();
+    printing = false; pbGo.disabled = false;
+  }
+}
+pbGo.addEventListener("click", savePrint);
 </script>
 </body>
 </html>
