@@ -113,6 +113,9 @@
   .pb-row { display:flex; align-items:center; gap:8px; margin:6px 0; flex-wrap:wrap; }
   .pb-lbl { width:46px; font-size:13px; color:#6b5a4a; }
   .pb-row .seg button { padding:6px 10px; min-height:34px; }
+  .pb-select { flex:1; min-width:0; border:1px solid #d6cfc4; border-radius:9px; background:#fff; color:var(--ink); font:inherit; font-size:16px; padding:7px 8px; min-height:38px; }
+  .pb-num { width:62px; box-sizing:border-box; border:1px solid #d6cfc4; border-radius:9px; padding:7px 8px; font:inherit; font-size:16px; color:var(--ink); min-height:38px; }
+  .pb-select:focus-visible, .pb-num:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   .pb-switch { border-top:1px solid #f0ebe3; margin-top:4px; }
   .pb-note { font-size:12.5px; color:#6b5a4a; margin:4px 0 8px; }
   .pb-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
@@ -165,15 +168,26 @@
   </div>
   <div id="print-box" class="print-box" role="group" aria-labelledby="print-title" hidden>
     <div class="pb-title" id="print-title">Print-quality image of this view</div>
-    <div class="pb-row"><span class="pb-lbl" id="pb-paper-lbl">Paper</span>
-      <div class="seg" role="group" aria-labelledby="pb-paper-lbl">
-        <button type="button" data-paper="letter" aria-pressed="true">Letter</button>
-        <button type="button" data-paper="a4" aria-pressed="false">A4</button>
-        <button type="button" data-paper="tabloid" aria-pressed="false">11×17</button>
-        <button type="button" data-paper="a3" aria-pressed="false">A3</button>
+    <div class="pb-row"><label class="pb-lbl" for="pb-paper">Paper</label>
+      <select id="pb-paper" class="pb-select">
+        <option value="letter">Letter, 8.5 × 11 in</option>
+        <option value="a4">A4, 210 × 297 mm</option>
+        <option value="tabloid">Tabloid, 11 × 17 in</option>
+        <option value="a3">A3, 297 × 420 mm</option>
+        <option value="super">A3+ / Super B, 13 × 19 in</option>
+        <option value="custom">Custom size…</option>
+      </select>
+    </div>
+    <div class="pb-row" id="pb-custom" hidden><span class="pb-lbl">Size</span>
+      <input type="number" id="pb-cw" class="pb-num" inputmode="decimal" min="1" step="any" value="11" aria-label="Width">
+      <span aria-hidden="true">×</span>
+      <input type="number" id="pb-ch" class="pb-num" inputmode="decimal" min="1" step="any" value="8.5" aria-label="Height">
+      <div class="seg" role="group" aria-label="Units">
+        <button type="button" data-unit="in" aria-pressed="true">in</button>
+        <button type="button" data-unit="mm" aria-pressed="false">mm</button>
       </div>
     </div>
-    <div class="pb-row"><span class="pb-lbl" id="pb-ori-lbl">Shape</span>
+    <div class="pb-row" id="pb-ori-row"><span class="pb-lbl" id="pb-ori-lbl">Shape</span>
       <div class="seg" role="group" aria-labelledby="pb-ori-lbl">
         <button type="button" data-ori="p" aria-pressed="true">Portrait</button>
         <button type="button" data-ori="l" aria-pressed="false">Landscape</button>
@@ -880,7 +894,9 @@ const printBox = document.getElementById("print-box");
 const pbNote = document.getElementById("pb-note");
 const pbStatus = document.getElementById("pb-status");
 const pbGo = document.getElementById("pb-go");
-const PAPERS = { letter: [8.5, 11, "Letter"], a4: [8.27, 11.69, "A4"], tabloid: [11, 17, "11x17"], a3: [11.69, 16.54, "A3"] };
+const PAPERS = { letter: [8.5, 11, "Letter"], a4: [8.27, 11.69, "A4"], tabloid: [11, 17, "11x17"], a3: [11.69, 16.54, "A3"], super: [13, 19, "13x19"] };
+const pbPaper = document.getElementById("pb-paper"), pbCW = document.getElementById("pb-cw"), pbCH = document.getElementById("pb-ch");
+let unit = "in";
 const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain"]);
 let paper = "letter", landscape = innerWidth > innerHeight, printing = false, lastURL = null;
 
@@ -896,15 +912,27 @@ function glLimit() {
 let maxDim = 0;
 function printSize() {
   maxDim ||= glLimit();
-  let [w, h, name] = PAPERS[paper];
-  if (landscape) [w, h] = [h, w];
+  let w, h, name;
+  if (paper === "custom") {
+    // Custom sizes are taken as typed: width × height, so no Shape toggle.
+    const k = unit === "mm" ? 1 / 25.4 : 1;
+    w = Math.min(60, Math.max(1, (parseFloat(pbCW.value) || 1) * k));
+    h = Math.min(60, Math.max(1, (parseFloat(pbCH.value) || 1) * k));
+    name = `${+pbCW.value || 1}x${+pbCH.value || 1}${unit}`;
+  } else {
+    [w, h, name] = PAPERS[paper];
+    if (landscape) [w, h] = [h, w];
+  }
   // Phones (and iPads) cap canvases near 16.7 million pixels; desktops go further.
   const maxArea = matchMedia("(pointer:coarse)").matches ? 16.7e6 : 40e6;
   const dpi = Math.min(300, Math.floor(maxDim / Math.max(w, h)), Math.floor(Math.sqrt(maxArea / (w * h))));
   return { w, h, name, dpi, W: Math.round(w * dpi), H: Math.round(h * dpi) };
 }
 function updatePrintUI() {
-  document.querySelectorAll("[data-paper]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.paper === paper)));
+  pbPaper.value = paper;
+  document.getElementById("pb-custom").hidden = paper !== "custom";
+  document.getElementById("pb-ori-row").hidden = paper === "custom";
+  document.querySelectorAll("[data-unit]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.unit === unit)));
   document.querySelectorAll("[data-ori]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.ori === "l") === landscape)));
   const z = printSize();
   pbNote.textContent = `${z.W.toLocaleString()} × ${z.H.toLocaleString()} px PNG at ${z.dpi} dpi` +
@@ -917,7 +945,14 @@ function openPrint(open) {
   if (open) { openSearch(false); openLayers(false); updatePrintUI(); }
 }
 printBtn.addEventListener("click", () => openPrint(printBox.hidden));
-document.querySelectorAll("[data-paper]").forEach(b => b.addEventListener("click", () => { paper = b.dataset.paper; updatePrintUI(); }));
+pbPaper.addEventListener("change", () => { paper = pbPaper.value; updatePrintUI(); if (paper === "custom") pbCW.focus(); });
+for (const el of [pbCW, pbCH]) el.addEventListener("input", updatePrintUI);
+document.querySelectorAll("[data-unit]").forEach(b => b.addEventListener("click", () => {
+  if (b.dataset.unit === unit) return;
+  const f = b.dataset.unit === "mm" ? 25.4 : 1 / 25.4, dp = b.dataset.unit === "mm" ? 0 : 2;
+  for (const el of [pbCW, pbCH]) if (el.value) el.value = String(+(parseFloat(el.value) * f).toFixed(dp));
+  unit = b.dataset.unit; updatePrintUI();
+}));
 document.querySelectorAll("[data-ori]").forEach(b => b.addEventListener("click", () => { landscape = b.dataset.ori === "l"; updatePrintUI(); }));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !printBox.hidden && !printing) { openPrint(false); printBtn.focus(); } });
 
@@ -981,7 +1016,7 @@ async function savePrint() {
     if (lastURL) URL.revokeObjectURL(lastURL);
     lastURL = URL.createObjectURL(file);
     const a = document.createElement("a");
-    a.href = lastURL; a.download = `toronto-contours-${z.name}-${landscape ? "landscape" : "portrait"}.png`;
+    a.href = lastURL; a.download = `toronto-contours-${z.name}${paper === "custom" ? "" : landscape ? "-landscape" : "-portrait"}.png`;
     a.textContent = "Download again";
     a.click();
     pbStatus.replaceChildren(`Saved, ${(file.size / 1e6).toFixed(1)} MB. `, a);
