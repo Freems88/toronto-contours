@@ -22,15 +22,41 @@
   #map { position:fixed; inset:0; }
   .panel { position:absolute; z-index:2; left:max(10px, env(safe-area-inset-left)); top:max(10px, env(safe-area-inset-top));
            background:rgba(255,255,255,.92); backdrop-filter:blur(6px); border-radius:12px; box-shadow:0 1px 6px rgba(0,0,0,.18);
-           padding:10px 12px; max-width:calc(100vw - 80px); }
+           padding:10px 12px; max-width:min(460px, calc(100vw - 80px)); box-sizing:border-box; }
   .panel h1 { font-size:16px; margin:0 0 8px; font-weight:650; }
   .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .seg { display:inline-flex; border:1px solid #d6cfc4; border-radius:9px; overflow:hidden; }
   .seg button { border:0; background:#fff; padding:8px 12px; font:inherit; color:var(--ink); min-width:44px; min-height:36px; cursor:pointer; }
   .seg button + button { border-left:1px solid #d6cfc4; }
   .seg button[aria-pressed="true"] { background:var(--accent); color:#fff; }
-  label.toggle { display:inline-flex; gap:6px; align-items:center; padding:6px 4px; cursor:pointer; user-select:none; }
-  label.toggle input { width:18px; height:18px; accent-color:var(--accent); }
+  /* One "Layers" button holds every optional layer, so the panel stays clean. */
+  .layers-btn { display:inline-flex; align-items:center; gap:6px; border:1px solid #d6cfc4; border-radius:9px; background:#fff;
+                padding:7px 11px; min-height:38px; font:inherit; color:var(--ink); cursor:pointer; }
+  .layers-btn svg { width:18px; height:18px; flex:none; }
+  .layers-btn .chev { width:12px; height:12px; transition:transform .15s; opacity:.6; }
+  .layers-btn[aria-expanded="true"] { border-color:var(--accent); }
+  .layers-btn[aria-expanded="true"] .chev { transform:rotate(180deg); }
+  .layers-btn .badge { background:var(--accent); color:#fff; border-radius:999px; min-width:18px; height:18px; padding:0 5px;
+                       font-size:12px; font-weight:650; line-height:18px; text-align:center; box-sizing:border-box; }
+  .layers-menu { margin-top:8px; border-top:1px solid #e7e1d7; padding-top:2px; }
+  .layer-row { display:flex; align-items:center; gap:10px; padding:7px 2px; min-height:40px; cursor:pointer; user-select:none;
+               -webkit-tap-highlight-color:transparent; }
+  .layer-row + .layer-row { border-top:1px solid #f0ebe3; }
+  .layer-row .txt { flex:1; min-width:0; }
+  .layer-row small { display:block; font-size:12px; color:#7a6a5a; }
+  .sw { flex:none; width:30px; height:22px; border-radius:6px; border:1px solid #e0d9ce; background:#fbfaf7 center/contain no-repeat; }
+  .sw-hs { background-image:linear-gradient(135deg,#fff 0%,#d9d3c9 45%,#a99f91 55%,#efebe4 100%); }
+  .sw-bike { background-image:linear-gradient(90deg,#1a9850 0 20%,#91cf60 20% 40%,#f2c94c 40% 60%,#f2994a 60% 80%,#c0392b 80%);
+             background-size:100% 5px; background-position:center; }
+  .sw-rivers { background-image:repeating-linear-gradient(90deg,#1f5fae 0 6px,transparent 6px 9px); background-size:100% 3px; background-position:center; }
+  /* Switches instead of tick boxes */
+  .layer-row input { appearance:none; -webkit-appearance:none; flex:none; margin:0; width:40px; height:24px; border-radius:999px;
+                     background:#d6cfc4; position:relative; cursor:pointer; transition:background .15s; }
+  .layer-row input::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%;
+                            background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .15s; }
+  .layer-row input:checked { background:var(--accent); }
+  .layer-row input:checked::after { transform:translateX(16px); }
+  .layer-row input:focus-visible, .layers-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #readout { position:absolute; z-index:2; left:50%; transform:translateX(-50%);
              bottom:max(34px, calc(env(safe-area-inset-bottom) + 28px));
              background:rgba(59,36,18,.92); color:#fff; border-radius:999px; padding:8px 16px; font-weight:600;
@@ -45,7 +71,7 @@
   .legend i.dot { height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#4a7fa8 0 2px,transparent 2px 5px); }
   #hint { font-size:12.5px; color:#6b5a4a; margin-top:6px; }
   .maplibregl-ctrl-attrib { font-size:11px; }
-  @media (max-width:520px) { #legend .lg-title, #legend em, .legend .lg-title { display:none; } #legend .lg-row, .legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } #hint { display:none; } }
+  @media (max-width:520px) { #legend .lg-title, #legend em, .legend .lg-title { display:none; } #legend .lg-row, .legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } .layer-row small { display:none; } #hint { display:none; } }
 </style>
 </head>
 <body>
@@ -59,9 +85,16 @@
       <button data-int="5" aria-pressed="false">5 m</button>
       <button data-int="10" aria-pressed="false">10 m</button>
     </div>
-    <label class="toggle" id="hs-wrap" hidden><input type="checkbox" id="hs" checked> Hillshade</label>
-    <label class="toggle" id="bike-wrap" hidden><input type="checkbox" id="bike"> Bike routes by steepness</label>
-    <label class="toggle" id="rivers-wrap" hidden><input type="checkbox" id="rivers"> Buried creeks</label>
+    <button type="button" class="layers-btn" id="layers-btn" aria-expanded="false" aria-controls="layers-menu" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 8 12 13l9.5-5L12 3Z"/><path d="m2.5 12 9.5 5 9.5-5"/><path d="m2.5 16 9.5 5 9.5-5"/></svg>
+      Layers<span class="badge" id="layers-count" hidden></span>
+      <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>
+    </button>
+  </div>
+  <div id="layers-menu" class="layers-menu" role="group" aria-label="Map layers" hidden>
+    <label class="layer-row" id="hs-wrap" hidden><span class="sw sw-hs"></span><span class="txt">Hillshade<small>Shaded relief under the lines</small></span><input type="checkbox" role="switch" id="hs" checked></label>
+    <label class="layer-row" id="bike-wrap" hidden><span class="sw sw-bike"></span><span class="txt">Bike route steepness<small>City cycling network, coloured by grade</small></span><input type="checkbox" role="switch" id="bike"></label>
+    <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers"></span><span class="txt">Buried creeks<small>Lost rivers and the 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
   </div>
   <div id="legend" hidden aria-label="Bike route steepness legend">
     <div class="lg-title">Average grade of each ~50 m of the City cycling network</div>
@@ -134,6 +167,8 @@ map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "t
 map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
 const BROWN = "#8a3b12";
+const params = new URLSearchParams(location.search);
+let ready = false;   // don't rewrite the URL until the starting state is applied
 const LINE_LAYERS = ["c1", "c5", "c10"];
 
 function muteBasemap() {
@@ -166,7 +201,7 @@ map.on("load", async () => {
     map.addSource("hillshade", { type: "raster", url: "pmtiles://" + HILLSHADE, tileSize: 256 });
     map.addLayer({ id: "hillshade", type: "raster", source: "hillshade",
       paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 10, 0.45, 16, 0.3], "raster-contrast": 0.1 } }, firstSymbol);
-    document.getElementById("hs-wrap").hidden = false;
+    showLayerRow("hs-wrap");
   } catch (e) { console.info("No hillshade layer:", e.message); }
 
   const w = (a, b, c) => ["interpolate", ["exponential", 1.6], ["zoom"], 12, a, 15, b, 18, c];
@@ -217,8 +252,8 @@ map.on("load", async () => {
     map.addLayer({ id: "rivers", type: "line", source: "rivers", filter: ["==", ["get", "kind"], "buried"],
       layout: hidden,
       paint: { "line-color": "#1f5fae", "line-width": rw(1.6, 2.6, 5), "line-dasharray": [2.2, 1.3] } }, "c-hi");
-    document.getElementById("rivers-wrap").hidden = false;
-    if (new URLSearchParams(location.search).get("rivers") === "1") { document.getElementById("rivers").checked = true; setRivers(true); }
+    showLayerRow("rivers-wrap");
+    if (params.get("rivers") === "1") { document.getElementById("rivers").checked = true; setRivers(true); }
   } catch (e) { console.info("No buried creeks layer:", e.message); }
 
   // Bike routes coloured by grade (only if the file exists)
@@ -235,11 +270,14 @@ map.on("load", async () => {
       layout: { visibility: "none", "line-join": "round", "line-cap": "round" },
       paint: { "line-width": bw, "line-color": ["step", ["get", "grade"],
         "#1a9850", 2, "#91cf60", 4, "#f2c94c", 6, "#f2994a", 9, "#c0392b"] } }, "c-hi");
-    document.getElementById("bike-wrap").hidden = false;
-    if (new URLSearchParams(location.search).get("bike") === "1") { document.getElementById("bike").checked = true; setBike(true); }
+    showLayerRow("bike-wrap");
+    if (params.get("bike") === "1") { document.getElementById("bike").checked = true; setBike(true); }
   } catch (e) { console.info("No bike layer:", e.message); }
 
-  setInterval_(Number(new URLSearchParams(location.search).get("int")) || 1);
+  if (params.get("hs") === "0" && map.getLayer("hillshade")) { document.getElementById("hs").checked = false; setHillshade(false); }
+  setInterval_(Number(params.get("int")) || 1);
+  ready = true;
+  updateLayersBadge();
 });
 
 function setBike(on) {
@@ -251,7 +289,7 @@ function setBike(on) {
   map.setPaintProperty("c5", "line-opacity", on ? 0.35 : ["interpolate", ["linear"], ["zoom"], 12.5, 0, 13.2, 0.75]);
   map.setPaintProperty("c1", "line-opacity", on ? 0.25 : ["interpolate", ["linear"], ["zoom"], 14.5, 0, 15.2, 0.55]);
 }
-document.getElementById("bike").addEventListener("change", e => setBike(e.target.checked));
+document.getElementById("bike").addEventListener("change", e => { setBike(e.target.checked); layersChanged(); });
 
 const RIVER_LAYERS = ["rivers-shore", "rivers-casing", "rivers-surface", "rivers"];
 function setRivers(on) {
@@ -259,7 +297,7 @@ function setRivers(on) {
   for (const id of RIVER_LAYERS) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   document.getElementById("rv-legend").hidden = !on;
 }
-document.getElementById("rivers").addEventListener("change", e => setRivers(e.target.checked));
+document.getElementById("rivers").addEventListener("change", e => { setRivers(e.target.checked); layersChanged(); });
 
 // ---- Interval toggle -----------------------------------------------------
 function setInterval_(n) {
@@ -270,11 +308,45 @@ function setInterval_(n) {
   map.setLayoutProperty("c5", "visibility", n <= 5 ? "visible" : "none");
   map.setLayoutProperty("c5-label", "visibility", n <= 5 ? "visible" : "none");
   current = n;
+  syncURL();
 }
 let current = 1;
 document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => setInterval_(Number(b.dataset.int))));
-document.getElementById("hs").addEventListener("change", e =>
-  map.getLayer("hillshade") && map.setLayoutProperty("hillshade", "visibility", e.target.checked ? "visible" : "none"));
+function setHillshade(on) {
+  if (map.getLayer("hillshade")) map.setLayoutProperty("hillshade", "visibility", on ? "visible" : "none");
+}
+document.getElementById("hs").addEventListener("change", e => { setHillshade(e.target.checked); layersChanged(); });
+
+// ---- Layers menu ---------------------------------------------------------
+const layersBtn = document.getElementById("layers-btn");
+const layersMenu = document.getElementById("layers-menu");
+function showLayerRow(id) { document.getElementById(id).hidden = false; layersBtn.hidden = false; }
+function openLayers(open) { layersMenu.hidden = !open; layersBtn.setAttribute("aria-expanded", String(open)); }
+layersBtn.addEventListener("click", () => openLayers(layersMenu.hidden));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !layersMenu.hidden) { openLayers(false); layersBtn.focus(); } });
+// Tapping or dragging the map tucks the menu away so the map stays clear.
+map.on("click", () => openLayers(false));
+map.on("dragstart", () => openLayers(false));
+function updateLayersBadge() {
+  // Count the extra layers that are switched on (hillshade is on by default, so it doesn't count).
+  const n = ["bike", "rivers"].filter(id => !document.getElementById(id + "-wrap").hidden && document.getElementById(id).checked).length;
+  const badge = document.getElementById("layers-count");
+  badge.textContent = n; badge.hidden = n === 0;
+  layersBtn.setAttribute("aria-label", n ? `Layers, ${n} on` : "Layers");
+}
+function layersChanged() { updateLayersBadge(); syncURL(); }
+// Keep ?int= ?bike= ?rivers= ?hs= in the address bar so a copied link opens the same view.
+function syncURL() {
+  if (!ready) return;
+  const q = new URLSearchParams(location.search);
+  const set = (k, v) => v == null ? q.delete(k) : q.set(k, v);
+  set("int", current === 1 ? null : current);
+  set("bike", document.getElementById("bike").checked ? 1 : null);
+  set("rivers", document.getElementById("rivers").checked ? 1 : null);
+  set("hs", map.getLayer("hillshade") && !document.getElementById("hs").checked ? 0 : null);
+  const qs = q.toString();
+  history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+}
 
 // ---- Nearest contour readout --------------------------------------------
 const readout = document.getElementById("readout");
