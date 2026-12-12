@@ -39,6 +39,15 @@ CYCLING_NETWORK_GPKG = (
 LOST_RIVERS_GDB_TAR = "https://borealisdata.ca/api/access/datafile/286109"
 LOST_RIVERS_LAYER = "BI_Lost_Rivers_20170705"        # latest "best interpreted" network
 SHORELINE_LAYER = "MDL_1882_Shoreline_wDon_WAMS"     # 1882 / 1891 lake shore
+# Address points and street intersections, for the place search (OGL-Toronto).
+ADDRESS_POINTS_CSV = (
+    "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
+    "abedd8bc-e3dd-4d45-8e69-79165a76e4fa/resource/"
+    "64d4e54b-738f-4cd9-a9e7-8050fac8a52f/download/address-points-4326.csv")
+INTERSECTIONS_CSV = (
+    "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
+    "2c83f641-7808-49ba-b80f-7011851d4e27/resource/"
+    "eb42b978-02ad-4528-a033-8bebb9360c57/download/centreline-intersection-4326.csv")
 TORONTO_BOUNDARY_ZIP = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/"
@@ -690,6 +699,101 @@ def smoothing_crops(args):
         print("wrote", out)
 
 
+# --- 9. Place search index -------------------------------------------------
+# A static, sharded index so the page can find an address, a street corner or
+# a named place without a geocoding service. index.json (street and place
+# names, ~0.12 MB gzipped) loads when the search opens; one shard per search
+# (~50 KB gzipped) holds the house numbers and corners for those streets.
+SEARCH_SHARDS = 64
+Q_LON, Q_LAT = -79.70, 43.55          # coordinates stored as integer 1e-5 deg offsets
+
+
+def search_index(args):
+    import csv
+    import statistics
+    import geopandas as gpd
+
+    d = BUILD / "search"
+    d.mkdir(parents=True, exist_ok=True)
+    for url, name in ((ADDRESS_POINTS_CSV, "addresses.csv"), (INTERSECTIONS_CSV, "intersections.csv")):
+        if not (d / name).exists():
+            print("downloading", name)
+            urllib.request.urlretrieve(url, d / name)
+    csv.field_size_limit(1 << 24)
+    q = lambda lon, lat: [round((lon - Q_LON) * 1e5), round((lat - Q_LAT) * 1e5)]
+
+    def point(geom):
+        lon, lat = json.loads(geom)["coordinates"][0][:2]
+        return lon, lat
+
+    streets: dict[str, dict[str, list]] = {}      # street -> number -> [lon, lat]
+    places: dict[str, list] = {}
+    for r in csv.DictReader(open(d / "addresses.csv", encoding="utf-8")):
+        st = r["LINEAR_NAME_FULL"].strip()
+        if not st or st == "None":
+            continue
+        lon, lat = point(r["geometry"])
+        num = r["ADDRESS_NUMBER"].strip()
+        streets.setdefault(st, {}).setdefault(num, [lon, lat])
+        for p in (r["PLACE_NAME_ALL"] or "").split(","):
+            p = p.strip()
+            if p and p != "None":
+                places.setdefault(p, []).append((lon, lat))
+    names = sorted(streets)
+    sid = {s: i for i, s in enumerate(names)}
+
+    corners: dict[int, dict[int, list]] = {}
+    for r in csv.DictReader(open(d / "intersections.csv", encoding="utf-8")):
+        parts = {p.strip() for p in r["INTERSECTION_DESC"].split("/")}
+        ids = sorted(sid[p] for p in parts if p in sid)
+        if len(ids) < 2:
+            continue
+        lon, lat = point(r["geometry"])
+        for a in ids:
+            for b in ids:
+                if a != b:
+                    corners.setdefault(a, {}).setdefault(b, q(lon, lat))
+
+    def natural(n):
+        digits = "".join(ch for ch in n if ch.isdigit())
+        return (int(digits) if digits else 0, n)
+
+    shards = [{} for _ in range(SEARCH_SHARDS)]
+    for i, s in enumerate(names):
+        pts = streets[s]
+        lons = [p[0] for p in pts.values()]
+        lats = [p[1] for p in pts.values()]
+        a = []
+        for n in sorted(pts, key=natural):
+            a += [n, *q(*pts[n])]
+        c = []
+        for b, xy in sorted(corners.get(i, {}).items()):
+            c += [b, *xy]
+        shards[i % SEARCH_SHARDS][i] = {"m": q(statistics.median(lons), statistics.median(lats)), "a": a, "c": c}
+
+    out = ROOT / "site" / "data" / "search"
+    out.mkdir(parents=True, exist_ok=True)
+    plc = sorted([p, *q(sum(x for x, _ in v) / len(v), sum(y for _, y in v) / len(v))]
+                 for p, v in places.items())
+    if not (BUILD / "boundary" / "toronto.geojson").exists():
+        boundary(args)
+    city = gpd.read_file(BUILD / "boundary" / "toronto.geojson").to_crs(WORK_CRS).union_all()
+    city = gpd.GeoSeries([city.simplify(25)], crs=WORK_CRS).to_crs(4326)[0]
+    rings = [[q(x, y) for x, y in g.exterior.coords] for g in getattr(city, "geoms", [city])]
+    idx = {"origin": [Q_LON, Q_LAT], "scale": 1e5, "shards": SEARCH_SHARDS,
+           "streets": names,
+           "places": [v for p in plc for v in p]}
+    js = lambda o: json.dumps(o, separators=(",", ":"), ensure_ascii=False)
+    (out / "index.json").write_text(js(idx), encoding="utf-8")
+    (out / "city.json").write_text(js({"origin": [Q_LON, Q_LAT], "scale": 1e5, "rings": rings}), encoding="utf-8")
+    for k, sh in enumerate(shards):
+        (out / f"{k}.json").write_text(js(sh), encoding="utf-8")
+    total = sum(f.stat().st_size for f in out.iterdir())
+    print(f"{len(names)} streets, {sum(len(v) for v in streets.values())} addresses, "
+          f"{len(plc)} places, {sum(len(v) for v in corners.values()) // 2} corners; "
+          f"index {(out / 'index.json').stat().st_size / 1e6:.2f} MB, all {total / 1e6:.1f} MB -> {out}")
+
+
 def all_steps(args):
     boundary(args)
     fetch(args)
@@ -704,7 +808,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["boundary", "fetch", "smooth", "contour", "tiles",
-                                     "hillshade", "terrain", "report", "smoothing-crops", "bike-grades", "lost-rivers", "all"])
+                                     "hillshade", "terrain", "report", "smoothing-crops", "bike-grades", "lost-rivers", "search-index", "all"])
     ap.add_argument("--area", default="test", choices=list(AREAS))
     ap.add_argument("--hillshade", action="store_true", help="also build hillshade in `all`")
     ap.add_argument("--keep-zxy", action="store_true", help="keep the z/x/y directory export")
@@ -712,7 +816,7 @@ def main():
     args = ap.parse_args()
     fn = {"boundary": boundary, "fetch": fetch, "smooth": smooth, "contour": contour,
           "tiles": tiles, "hillshade": hillshade, "terrain": terrain, "report": report,
-          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades, "lost-rivers": lost_rivers,
+          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades, "lost-rivers": lost_rivers, "search-index": search_index,
           "all": all_steps}[args.step]
     fn(args)
 

@@ -14,6 +14,7 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 | 1 m bare-earth DTM | NRCan High Resolution Digital Elevation Model (HRDEM), CanElevation Series, `hrdem-mosaic-1m` (tile `8_2`), read from the public bucket `s3://canelevation-dem` (ca-central-1) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | City boundary | City of Toronto Open Data, *Regional Municipal Boundary* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Cycling network | City of Toronto Open Data, *Cycling Network* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
+| Place search (addresses, corners, place names) | City of Toronto Open Data, *Address Points (Municipal)* and *Intersection File* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Buried creeks ("lost rivers") and 1882 shoreline | Marcel Fortin, U of T Map & Data Library, with the Lost Rivers project and Geohistory-Géohistoire Canada: [*Lost Rivers -- Disappearing Rivers of Toronto*](https://doi.org/10.5683/SP2/2AHETH), Borealis, 2017 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Basemap | OpenFreeMap (OpenMapTiles schema, © OpenStreetMap contributors) | ODbL |
 
@@ -143,6 +144,32 @@ from S3 with `gdalwarp -ovr 1` (about 0.5 GB of reads), so it doesn't need the 1
 - 7 m terrain rounds off narrow features: the 1 m contours stay exact, the 3D surface
   under them is approximate. At steep angles a near ravine rim hides the valley behind it.
 
+## Screen readers, keyboard and place search
+
+The map is visual, so the page also says the height of the ground in words.
+
+- **Find a place** (the magnifier next to the title, `/` from anywhere, or the skip link that
+  is the first thing a keyboard or screen reader user reaches) takes an address
+  (`100 Queen St W`), a corner (`Bloor and Christie`, `Yonge / Eglinton`) or a place name
+  (`Christie Pits`). Choosing a result flies there, drops a pin and says, for example,
+  "Bloor St W and Christie St. Ground height about 111 metres above sea level, 36 metres
+  above Lake Ontario. The ground slopes down toward the west."
+- **Keyboard on the map:** Tab into the map, then arrow keys pan and `+`/`-` zoom
+  (MapLibre's own keys). A crosshair marks the centre and, after each move, the height
+  there is shown and read out. "Find my location" also reads out your height.
+- Announcements go to one hidden `role="status"` region; the hover readout is not a live
+  region, so moving a mouse doesn't chatter. Controls have labels, the layer switches are
+  real switches, and axe-core reports no WCAG 2.1 A/AA issues.
+- **Heights** come from the 3D terrain tiles (7 m, 0.1 m steps; see above), decoded in the
+  browser: about 60 KB per area the first time, nothing on plain taps. "About 112 m" is
+  rounded to the metre; slope direction compares heights 40 m either side.
+- **Search index:** `make search` (`python contours.py search-index`) turns City of Toronto
+  address points (522k) and intersections (20k corners) into `site/data/search/`:
+  `index.json` (street and place names, 115 KB gzipped) loads when the search opens, then
+  each search reads one of 64 shards (about 50 KB gzipped) with house numbers and corners.
+  10 MB on disk in all. No geocoding service, no key, and searches never leave the browser.
+  `city.json` (9 KB) is the simplified city limit, used to say "outside Toronto".
+
 ## Frontend
 
 `site/index.html` is self-contained. MapLibre and pmtiles are vendored in `site/vendor/`,
@@ -195,6 +222,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 | `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
 | `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
 | `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **7.5 MB** |
+| `search/` (place search index, 66 JSON files) | **10.4 MB** (4 MB gzipped); about 165 KB per first search |
 | z/x/y directory export (uncompressed .pbf) | 42.9 MB in 4,835 files, largest tile 142 KB |
 | DTM download from HRDEM | about 2.6 GB (2,811 COG blocks) |
 | Intermediate rasters in `build/city/` | about 3.3 GB (safe to delete) |
