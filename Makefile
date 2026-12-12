@@ -5,6 +5,7 @@
 #   make bike         cycling network coloured by grade (after make city)
 #   make terrain      small terrain-RGB tiles for the 3D view (~0.5 GB read, no 1 m download)
 #   make rivers       buried creeks (lost rivers) GeoJSON into site/data
+#   make search       place search index (addresses, corners, places) into site/data/search
 #   make crops        smoothing before/after PNGs
 #   make site         copy tiles into site/data for local preview / GitHub Pages
 #   make serve        preview at http://localhost:8080 (needs range requests)
@@ -15,8 +16,8 @@ RUN  ?= micromamba run -n $(ENV)
 SIGMA ?= 2
 export SIGMA
 
-.PHONY: all env test city bike terrain rivers crops site serve clean
-all: city bike terrain rivers site
+.PHONY: all env test city bike terrain rivers search crops site serve clean
+all: city bike terrain rivers search site
 
 env:
 	micromamba create -y -f environment.yml
@@ -37,6 +38,9 @@ terrain:
 
 rivers:
 	$(RUN) python contours.py lost-rivers
+
+search:
+	$(RUN) python contours.py search-index
 
 crops:
 	$(RUN) python contours.py smoothing-crops --sigmas 0,1,2,3
