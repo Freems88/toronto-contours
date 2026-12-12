@@ -3,6 +3,7 @@
 #   make test         Christie Pits -> Humber test area
 #   make city         whole City of Toronto (downloads ~2.6 GB)
 #   make bike         cycling network coloured by grade (after make city)
+#   make terrain      small terrain-RGB tiles for the 3D view (~0.5 GB read, no 1 m download)
 #   make rivers       buried creeks (lost rivers) GeoJSON into site/data
 #   make crops        smoothing before/after PNGs
 #   make site         copy tiles into site/data for local preview / GitHub Pages
@@ -14,8 +15,8 @@ RUN  ?= micromamba run -n $(ENV)
 SIGMA ?= 2
 export SIGMA
 
-.PHONY: all env test city bike rivers crops site serve clean
-all: city bike rivers site
+.PHONY: all env test city bike terrain rivers crops site serve clean
+all: city bike terrain rivers site
 
 env:
 	micromamba create -y -f environment.yml
@@ -31,6 +32,9 @@ city:
 bike:
 	$(RUN) python contours.py bike-grades
 
+terrain:
+	$(RUN) python contours.py terrain
+
 rivers:
 	$(RUN) python contours.py lost-rivers
 
@@ -39,7 +43,7 @@ crops:
 
 site:
 	mkdir -p site/data
-	cp build/city/contours.pmtiles build/city/hillshade.pmtiles build/city/bike_grades.pmtiles site/data/
+	cp build/city/contours.pmtiles build/city/hillshade.pmtiles build/city/bike_grades.pmtiles build/city/terrain.pmtiles site/data/
 
 serve:
 	cd site && npx --yes http-server -p 8080 -c-1 .

@@ -124,6 +124,25 @@ Limitations: historical surveys are hand-drawn and georeferenced, so expect line
 metres off, especially in the older maps. They show where a creek used to run, not where
 a sewer runs today.
 
+## 3D terrain (exaggerated)
+
+`make terrain` (`python contours.py terrain`) builds `site/data/terrain.pmtiles` (7.5 MB),
+Mapbox terrain-RGB in lossless WebP, 512 px tiles, z8–13 (about 7 m per pixel at Toronto,
+so no finer than z14 in 256 px terms). It reads the HRDEM mosaic's 4 m overview straight
+from S3 with `gdalwarp -ovr 1` (about 0.5 GB of reads), so it doesn't need the 1 m download.
+
+- Heights are stored as metres above the lake (75 m subtracted, 0.1 m steps, lightly
+  smoothed). Outside the city they ramp down to 0 over 2.5 km, so there's no cliff where
+  the tiles end (MapLibre treats missing terrain as 0).
+- The map only fetches the file when the **3D terrain** switch is on (one empty HEAD
+  request otherwise). It tilts to 60° and offers 2×, 3× (default) and 5× height. The
+  compass button resets north and tilt.
+- Cost per visit with 3D on: about 0.2–1 MB of terrain tiles for one phone screen
+  (measured: 0.2 MB city-wide, 0.6–0.9 MB at neighbourhood zoom), more if you fly around.
+  The contours and hillshade it drapes are the same tiles as the 2D map.
+- 7 m terrain rounds off narrow features: the 1 m contours stay exact, the 3D surface
+  under them is approximate. At steep angles a near ravine rim hides the valley behind it.
+
 ## Frontend
 
 `site/index.html` is self-contained. MapLibre and pmtiles are vendored in `site/vendor/`,
@@ -133,9 +152,9 @@ so it needs no CDN. Settings sit at the top of the script:
 - `ZXY = true` serves a z/x/y directory instead of PMTiles.
 - The URL hash `#map=zoom/lat/lng` keeps the position for sharing.
   `?int=5` or `?int=10` opens with that interval. `?bike=1` and `?rivers=1` open with
-  those layers on, and `?hs=0` opens with hillshade off. The page keeps these in the
+  those layers on, `?3d=3` opens in 3D (2, 3 or 5 is the height exaggeration), and `?hs=0` opens with hillshade off. The page keeps these in the
   address bar as you change them, so a copied link opens the same view.
-- Optional layers (hillshade, bike steepness, buried creeks) live in one **Layers**
+- Optional layers (hillshade, bike steepness, buried creeks, 3D terrain) live in one **Layers**
   button. A row only appears when its data file is present; add a new layer as another
   `.layer-row` in `#layers-menu`.
 - OG tags: set `og:url` and an absolute `og:image` URL when you deploy.
@@ -175,6 +194,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 | `hillshade.pmtiles` (2 m, WebP, z11–16) | **21.5 MB** |
 | `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
 | `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
+| `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **7.5 MB** |
 | z/x/y directory export (uncompressed .pbf) | 42.9 MB in 4,835 files, largest tile 142 KB |
 | DTM download from HRDEM | about 2.6 GB (2,811 COG blocks) |
 | Intermediate rasters in `build/city/` | about 3.3 GB (safe to delete) |
