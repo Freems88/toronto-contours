@@ -113,8 +113,14 @@ plus the 1882 lake shoreline (`MDL_1882_Shoreline_wDon_WAMS`).
   `shore1882` (dotted).
 - `first` is the earliest map the creek was traced from, `last` the last topographic map
   (NTS) that still showed it. The readout says "on maps 1851–1931". 0 means unknown.
-- `sources` lists the historical maps each piece was traced from (Chewett 1827, Fleming
-  1851, Speight & Van Nostrand 1886, NTS sheets 1909–1949 and others).
+- `sources` lists the historical maps each piece was traced from (Chewett, Fleming 1851,
+  Speight & Van Nostrand 1886, Goad's atlases, NTS sheets 1909–1949 and others), cleaned
+  up from the dataset's `sourcelaye` field: researchers' names (Daniel Spring, John
+  Wilson, the Lost Rivers project) and editing notes are dropped, and NTS reads as
+  "federal topo maps". The readout shows it as a second line, "Traced from …".
+- `name` is set for the few pieces whose source names the creek (Lavender Creek,
+  Cedarvale Ravine, Burke Brook…). `inferred = 1` marks routes the source calls inferred
+  or uncertain, and `documented = 1` those the Lost Rivers walks documented.
 - Result: 429 pieces, about 306 km of buried creek, covering the area from
   roughly the Humber to Warden Avenue and from the lake up to about Highway 401. The data has no creek names.
 - The GeoJSON is a derivative of a CC BY-NC-SA 4.0 dataset, so that file is shared

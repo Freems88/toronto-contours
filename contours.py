@@ -596,6 +596,55 @@ def bike_grades(args):
 
 
 # --- Smoothing comparison crops -------------------------------------------
+# People and projects named in the Lost Rivers "sourcelaye" field compiled the
+# lines; they aren't maps, so the readout leaves them out of "traced from".
+_LR_PEOPLE = ("Daniel Spring", "John Wilson", "Lost Rivers", "Byron Moldofsky", "Bill Lewis")
+_LR_RENAME = {"NTS": "federal topo maps", "Speight and Van Nostrand": "Speight & Van Nostrand",
+              "Gehle and Fawkes": "Gehle & Fawkes", "Goads": "Goad's", "McMurrich1882": "McMurrich 1882",
+              "Toronto air photos": "air photos", "City Engineers Office": "City Engineer's Office",
+              "Toronto City Engineer's Office": "City Engineer's Office"}
+
+
+def lost_river_sources(raw: str) -> tuple[str, str, int]:
+    """'Daniel Spring, Gehle 1868 (check last date)/NTS' -> ('Gehle 1868, federal topo maps', name, inferred)."""
+    import re
+    raw = raw or ""
+    inferred = int("inferred" in raw.lower())
+    name = ""
+    maps: list[str] = []
+    for part in re.split(r"[/,;]", re.sub(r"\(check[^)]*\)", "", raw)):
+        part = re.sub(r"\s+", " ", part).strip()
+        if part.startswith("CL_WGS84"):          # City hydro layer, often with the creek's name
+            rest = part.removeprefix("CL_WGS84").strip(" -")
+            for m in ("Coleman", "Gehle and Fawkes 1868", "NTS Coleman", "NTS"):
+                if rest.endswith(m) and rest != m:
+                    maps.append(m.replace("NTS Coleman", "Coleman"))
+                    rest = rest[: -len(m)].strip(" -")
+            if rest and not rest.lower().startswith("trib") and rest != "Coleman":
+                name = name or rest.replace(" W Branch", " West Branch")
+            elif rest == "Coleman":
+                maps.append("Coleman")
+            continue
+        for who in _LR_PEOPLE:
+            part = part.replace(who, "").strip(" -")
+        part = re.sub(r"^(Inferred|uncertain|date estimated|local estimated end date|Lavender Ck UTM)\b[ ,-]*", "", part).strip(" -")
+        part = re.sub(r"\s*-?\s*(Inferred|uncertain|date estimated)$", "", part).strip(" -")
+        if "Lavender Ck" in raw:
+            name = name or "Lavender Creek"
+        if "Distillery Stream" in part:
+            name = name or "Distillery Stream"
+            part = part.replace("Distillery Stream", "").strip()
+        if not part or part.lower() in ("inferred", "uncertain"):
+            continue
+        for k, v in _LR_RENAME.items():
+            part = re.sub(rf"\b{re.escape(k)}\b", v, part) if k not in ("NTS",) else (v if part == k else part.replace("NTS ", v + ", "))
+        for piece in part.split(", "):
+            if piece and piece not in maps:
+                maps.append(piece)
+    maps = [_LR_RENAME.get(m, m).replace("Gehle and Fawkes", "Gehle & Fawkes") for m in maps]
+    return ", ".join(dict.fromkeys(maps)), name, inferred
+
+
 def lost_rivers(args):
     """Buried creeks ("lost rivers") and the 1882 shoreline as one small GeoJSON."""
     import tarfile
@@ -627,15 +676,17 @@ def lost_rivers(args):
     for _, f in r.iterrows():
         yrs = [y for y in (year(f.map1date), year(f.map2date), year(f.map3date)) if y]
         last = year(f.lastNTS)
-        src = " / ".join(s.strip() for s in str(f.sourcelaye or "").split("/") if s.strip())
+        src, name, inferred = lost_river_sources(str(f.sourcelaye or ""))
         out.append({"kind": "surface" if last >= 2000 else "buried",
                     "first": min(yrs) if yrs else 0,
                     "last": last if last < 2000 else 0,
-                    "sources": src, "geometry": f.geometry})
+                    "sources": src, "name": name, "inferred": inferred,
+                    "documented": int(f.lostrivers == 1), "geometry": f.geometry})
     rivers = gpd.GeoDataFrame(out, crs=WORK_CRS)
 
     sh = gpd.read_file(gdb, layer=SHORELINE_LAYER).to_crs(WORK_CRS)
     sh = gpd.GeoDataFrame({"kind": "shore1882", "first": 1882, "last": 0, "sources": "",
+                           "name": "", "inferred": 0, "documented": 0,
                            "geometry": sh.geometry.union_all()}, index=[0], crs=WORK_CRS)
 
     g = pd.concat([rivers, sh], ignore_index=True)

@@ -69,6 +69,8 @@
              background:rgba(59,36,18,.92); color:#fff; border-radius:999px; padding:8px 16px; font-weight:600;
              pointer-events:none; opacity:0; transition:opacity .15s; max-width:calc(100vw - 32px); box-sizing:border-box; text-align:center; width:max-content; }
   #readout.on { opacity:1; }
+  #readout small { display:block; font-weight:400; font-size:12.5px; opacity:.85; margin-top:2px; }
+  #readout:has(small) { border-radius:16px; }
   #legend, .legend { margin-top:8px; font-size:12.5px; }
   #legend .lg-title, .legend .lg-title { color:#6b5a4a; margin-bottom:4px; }
   #legend .lg-row, .legend .lg-row { display:flex; flex-wrap:wrap; gap:4px 10px; }
@@ -491,12 +493,16 @@ function riverAt(point, radius) {
     { layers: ["rivers", "rivers-surface", "rivers-shore"] });
   return fs.find(f => f.properties.kind === "buried") || fs[0] || null;
 }
+// Two lines: what it is, then which historical maps it was traced from.
 function riverText(p) {
-  if (p.kind === "shore1882") return "Lake Ontario shoreline, about 1882";
-  if (p.kind === "surface") return "Historical creek, still above ground here";
+  if (p.kind === "shore1882") return ["Lake Ontario shoreline, about 1882", ""];
+  const what = p.kind === "surface" ? `${p.name || "Historical creek"}, still above ground here`
+    : (p.name ? `${p.name}, buried` : "Buried creek");
   const ys = [p.first, p.last].filter(Boolean), lo = Math.min(...ys), hi = Math.max(...ys);
-  const span = !ys.length ? "" : lo === hi ? `, on maps of ${lo}` : `, on maps ${lo}–${hi}`;
-  return `Buried creek${span}`;
+  const span = p.kind === "surface" || !ys.length ? "" : lo === hi ? `, on maps of ${lo}` : `, on maps ${lo}–${hi}`;
+  const from = p.sources ? `Traced from ${p.sources}` : "";
+  const note = p.inferred ? "Route inferred, uncertain" : "";
+  return [what + span, [from, note].filter(Boolean).join(" · ")];
 }
 function show(e, radius) {
   const b = bikeAt(e.point, radius);
@@ -509,7 +515,9 @@ function show(e, radius) {
   }
   const rv = riverAt(e.point, radius);
   if (rv) {
-    readout.textContent = riverText(rv.properties);
+    const [line1, line2] = riverText(rv.properties);
+    readout.textContent = line1;
+    if (line2) { const sm = document.createElement("small"); sm.textContent = " " + line2 + "."; readout.append(sm); }
     readout.classList.add("on");
     map.setFilter("c-hi", ["==", ["get", "elev"], -9999]);
     return;
