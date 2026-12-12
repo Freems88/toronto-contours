@@ -347,6 +347,100 @@ def hillshade(args):
     print("hillshade.pmtiles MB:", round(out.stat().st_size / 1e6, 1))
 
 
+# --- 6b. 3D terrain (raster-dem) --------------------------------------------
+# Small terrain-RGB tiles for MapLibre's exaggerated 3D view. Built straight
+# from the HRDEM mosaic's 4 m overview (no 1 m download needed). Elevations are
+# stored relative to the lake (~75 m) and ramp down to 0 a little outside the
+# city, so the edge of the tiles (where MapLibre assumes 0) has no cliff.
+TERRAIN_MAXZOOM = 13          # 512 px tiles: ~7 m/px at Toronto's latitude
+TERRAIN_MINZOOM = 8
+TERRAIN_TILE = 512
+TERRAIN_BASE_M = 75.0         # subtracted so the lake sits at 0
+TERRAIN_RAMP_M = 2500.0       # fade to 0 over this distance outside the city
+TERRAIN_STEP_M = 0.1          # vertical precision (Mapbox terrain-RGB unit)
+
+
+def terrain(args):
+    import math, sqlite3, io
+    import numpy as np, rasterio, geopandas as gpd
+    from rasterio.features import rasterize
+    from scipy.ndimage import distance_transform_edt, gaussian_filter
+    from PIL import Image
+
+    d = adir("city")
+    if not (BUILD / "boundary" / "toronto.geojson").exists():
+        boundary(args)
+    city = gpd.read_file(BUILD / "boundary" / "toronto.geojson").to_crs(3857)
+    R = 20037508.342789244
+    z, T = TERRAIN_MAXZOOM, TERRAIN_TILE
+    res = 2 * R / (2 ** z * T)
+    x0, y0, x1, y1 = city.total_bounds
+    pad = TERRAIN_RAMP_M / math.cos(math.radians(43.7)) + 2 * res * T   # web-mercator metres
+    tx0 = int((x0 - pad + R) // (res * T)); tx1 = int((x1 + pad + R) // (res * T))
+    ty0 = int((R - (y1 + pad)) // (res * T)); ty1 = int((R - (y0 - pad)) // (res * T))
+    nx, ny = tx1 - tx0 + 1, ty1 - ty0 + 1
+    te = (-R + tx0 * T * res, R - (ty1 + 1) * T * res, -R + (tx1 + 1) * T * res, R - ty0 * T * res)
+    raw = d / "terrain_3857.tif"
+    if not raw.exists():
+        run(["gdalwarp", "-q", "-overwrite", "-t_srs", "EPSG:3857", "-te", *te,
+             "-ts", nx * T, ny * T, "-ovr", 1, "-r", "average", "-dstnodata", -32767,
+             "-wo", "NUM_THREADS=ALL_CPUS", "-multi", "-co", "COMPRESS=ZSTD", "-co", "TILED=YES",
+             HRDEM_DTM, raw])
+    with rasterio.open(raw) as src:
+        h = src.read(1).astype("float32")
+        tr = src.transform
+    h[(h < -1000) | ~np.isfinite(h)] = TERRAIN_BASE_M
+    h = gaussian_filter(h, 0.7)
+    # Distance (true metres) outside the city, for the edge ramp.
+    inside = rasterize([(g, 1) for g in city.geometry], out_shape=h.shape, transform=tr, dtype="uint8")
+    dist = (distance_transform_edt(inside == 0) * (res * math.cos(math.radians(43.7)))).astype("float32")
+    del inside
+    t = np.clip(1 - dist / TERRAIN_RAMP_M, 0, 1)
+    w = t * t * (3 - 2 * t)
+    h = np.clip((h - TERRAIN_BASE_M) * w, 0, None)
+
+    mb = d / "terrain.mbtiles"
+    mb.unlink(missing_ok=True)
+    db = sqlite3.connect(mb)
+    db.executescript("CREATE TABLE metadata (name text, value text);"
+                     "CREATE TABLE tiles (zoom_level integer, tile_column integer, tile_row integer, tile_data blob);")
+    lon = lambda x: x / R * 180
+    lat = lambda y: math.degrees(math.atan(math.sinh(y / R * math.pi)))
+    meta = {"name": "terrain", "format": "webp", "type": "baselayer", "encoding": "mapbox",
+            "minzoom": TERRAIN_MINZOOM, "maxzoom": z,
+            "bounds": f"{lon(te[0]):.5f},{lat(te[1]):.5f},{lon(te[2]):.5f},{lat(te[3]):.5f}"}   # attribution is in the page already
+    db.executemany("INSERT INTO metadata VALUES (?,?)", [(k_, str(v)) for k_, v in meta.items()])
+    n = 0
+    level, ox, oy = h, tx0, ty0     # array and the tile x/y of its top-left corner
+    for zz in range(z, TERRAIN_MINZOOM - 1, -1):
+        v = np.round((level + 10000) / TERRAIN_STEP_M).astype("uint32")
+        rgb = np.dstack([(v >> 16) & 255, (v >> 8) & 255, v & 255]).astype("uint8")
+        for j in range(level.shape[0] // T):
+            for i in range(level.shape[1] // T):
+                tile = rgb[j * T:(j + 1) * T, i * T:(i + 1) * T]
+                if not level[j * T:(j + 1) * T, i * T:(i + 1) * T].any():
+                    continue   # all zero: MapLibre assumes 0 for missing tiles anyway
+                buf = io.BytesIO()
+                Image.fromarray(tile).save(buf, "WEBP", lossless=True, quality=100, method=6)
+                X, Y = ox + i, oy + j
+                db.execute("INSERT INTO tiles VALUES (?,?,?,?)", (zz, X, 2 ** zz - 1 - Y, buf.getvalue()))
+                n += 1
+        if zz > TERRAIN_MINZOOM:
+            # Pad with zeros so the array starts and ends on even tiles, then halve.
+            l, tp = (ox % 2) * T, (oy % 2) * T
+            r = ((level.shape[1] // T + ox % 2) % 2) * T
+            b = ((level.shape[0] // T + oy % 2) % 2) * T
+            level = np.pad(level, ((tp, b), (l, r)))
+            level = level.reshape(level.shape[0] // 2, 2, level.shape[1] // 2, 2).mean(axis=(1, 3))
+            ox, oy = ox // 2, oy // 2
+    db.commit(); db.close()
+    out = d / "terrain.pmtiles"
+    out.unlink(missing_ok=True)
+    run(["pmtiles", "convert", mb, out])
+    mb.unlink()
+    print(f"terrain.pmtiles: {n} tiles, {out.stat().st_size / 1e6:.1f} MB")
+
+
 # --- 7. Cycling network gradients ----------------------------------------
 GRADE_STEP_M = 2.0        # profile sample spacing
 GRADE_PROFILE_SMOOTH_M = 10.0   # moving average along the line
@@ -610,14 +704,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["boundary", "fetch", "smooth", "contour", "tiles",
-                                     "hillshade", "report", "smoothing-crops", "bike-grades", "lost-rivers", "all"])
+                                     "hillshade", "terrain", "report", "smoothing-crops", "bike-grades", "lost-rivers", "all"])
     ap.add_argument("--area", default="test", choices=list(AREAS))
     ap.add_argument("--hillshade", action="store_true", help="also build hillshade in `all`")
     ap.add_argument("--keep-zxy", action="store_true", help="keep the z/x/y directory export")
     ap.add_argument("--sigmas", default="0,1,2,3", help="for smoothing-crops")
     args = ap.parse_args()
     fn = {"boundary": boundary, "fetch": fetch, "smooth": smooth, "contour": contour,
-          "tiles": tiles, "hillshade": hillshade, "report": report,
+          "tiles": tiles, "hillshade": hillshade, "terrain": terrain, "report": report,
           "smoothing-crops": smoothing_crops, "bike-grades": bike_grades, "lost-rivers": lost_rivers,
           "all": all_steps}[args.step]
     fn(args)

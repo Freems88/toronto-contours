@@ -48,6 +48,13 @@
   .sw-hs { background-image:linear-gradient(135deg,#fff 0%,#d9d3c9 45%,#a99f91 55%,#efebe4 100%); }
   .sw-bike { background-image:linear-gradient(90deg,#1a9850 0 20%,#91cf60 20% 40%,#f2c94c 40% 60%,#f2994a 60% 80%,#c0392b 80%);
              background-size:100% 5px; background-position:center; }
+  [hidden] { display:none !important; }
+  .ex-row + .layer-row { border-top:1px solid #f0ebe3; }
+  .sw-3d { background-image:linear-gradient(160deg,#f4f1ea 0 35%,#c9b8a3 35% 48%,#8a6a4c 48% 62%,#e8e0d4 62%); }
+  .ex-row { display:flex; align-items:center; gap:8px; padding:0 2px 8px 42px; font-size:13px; color:#6b5a4a; }
+  .ex-row .seg button { padding:5px 10px; min-height:32px; min-width:40px; }
+  /* The compass (reset north and tilt) only matters in 3D. */
+  body:not(.terrain-on) .maplibregl-ctrl-compass { display:none; }
   .sw-rivers { background-image:repeating-linear-gradient(90deg,#1f5fae 0 6px,transparent 6px 9px); background-size:100% 3px; background-position:center; }
   /* Switches instead of tick boxes */
   .layer-row input { appearance:none; -webkit-appearance:none; flex:none; margin:0; width:40px; height:24px; border-radius:999px;
@@ -94,6 +101,14 @@
   <div id="layers-menu" class="layers-menu" role="group" aria-label="Map layers" hidden>
     <label class="layer-row" id="hs-wrap" hidden><span class="sw sw-hs"></span><span class="txt">Hillshade<small>Shaded relief under the lines</small></span><input type="checkbox" role="switch" id="hs" checked></label>
     <label class="layer-row" id="bike-wrap" hidden><span class="sw sw-bike"></span><span class="txt">Bike route steepness<small>City cycling network, coloured by grade</small></span><input type="checkbox" role="switch" id="bike"></label>
+    <label class="layer-row" id="terrain-wrap" hidden><span class="sw sw-3d"></span><span class="txt">3D terrain<small>Tilted view, hills exaggerated</small></span><input type="checkbox" role="switch" id="terrain"></label>
+    <div class="ex-row" id="ex-row" hidden>Height
+      <div class="seg" role="group" aria-label="Height exaggeration">
+        <button data-ex="2" aria-pressed="false">2×</button>
+        <button data-ex="3" aria-pressed="true">3×</button>
+        <button data-ex="5" aria-pressed="false">5×</button>
+      </div>
+    </div>
     <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers"></span><span class="txt">Buried creeks<small>Lost rivers and the 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
   </div>
   <div id="legend" hidden aria-label="Bike route steepness legend">
@@ -130,6 +145,7 @@ const CONTOURS = DATA_BASE + "contours.pmtiles";
 const HILLSHADE = DATA_BASE + "hillshade.pmtiles";   // optional; hidden if missing
 const BIKE = DATA_BASE + "bike_grades.pmtiles";       // optional; hidden if missing
 const RIVERS = DATA_BASE + "lost_rivers.geojson";     // optional; hidden if missing
+const TERRAIN = DATA_BASE + "terrain.pmtiles";        // optional 3D terrain; only fetched when switched on
 // Set to true if you deploy the z/x/y directory export instead of PMTiles.
 const ZXY = false;
 const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
@@ -153,6 +169,7 @@ const map = new maplibregl.Map({
   ...HOME,
   minZoom: 9, maxZoom: 19,
   maxBounds: [[-80.2, 43.35], [-78.6, 44.1]],
+  maxPitch: 75,
   hash: "map",                       // #map=zoom/lat/lng for shareable links
   attributionControl: { compact: true, customAttribution:
     'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar), ' +
@@ -162,7 +179,7 @@ const map = new maplibregl.Map({
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
     '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>' },
 });
-map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
 map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
 
@@ -274,6 +291,15 @@ map.on("load", async () => {
     if (params.get("bike") === "1") { document.getElementById("bike").checked = true; setBike(true); }
   } catch (e) { console.info("No bike layer:", e.message); }
 
+  // 3D terrain: the row shows if the file exists; tiles load only when it's on.
+  try {
+    const r = await fetch(TERRAIN, { method: "HEAD" });
+    if (!r.ok) throw new Error(r.status);
+    showLayerRow("terrain-wrap");
+    const ex = Number(params.get("3d"));
+    if (ex) { document.getElementById("terrain").checked = true; await setTerrain(true, EXAGGERATIONS.includes(ex) ? ex : 3, false); }
+  } catch (e) { console.info("No 3D terrain:", e.message); }
+
   if (params.get("hs") === "0" && map.getLayer("hillshade")) { document.getElementById("hs").checked = false; setHillshade(false); }
   setInterval_(Number(params.get("int")) || 1);
   ready = true;
@@ -299,10 +325,38 @@ function setRivers(on) {
 }
 document.getElementById("rivers").addEventListener("change", e => { setRivers(e.target.checked); layersChanged(); });
 
+// ---- 3D terrain ------------------------------------------------------------
+// Toronto is shallow (about 135 m from the lake to the top of the city), so the
+// heights are exaggerated. The tiles store height above the lake (~75 m).
+const EXAGGERATIONS = [2, 3, 5];
+let exaggeration = 3;
+async function setTerrain(on, ex = exaggeration, animate = true) {
+  exaggeration = ex;
+  document.querySelectorAll("[data-ex]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.ex) === ex)));
+  document.getElementById("ex-row").hidden = !on;
+  document.body.classList.toggle("terrain-on", on);
+  if (on) {
+    if (!map.getSource("terrain")) {
+      const t = new pmtiles.PMTiles(TERRAIN);
+      protocol.add(t);
+      map.addSource("terrain", { type: "raster-dem", url: "pmtiles://" + TERRAIN, tileSize: 512, encoding: "mapbox" });
+    }
+    map.setTerrain({ source: "terrain", exaggeration: ex });
+    if (animate && map.getPitch() < 30) map.easeTo({ pitch: 60, duration: 900 });
+  } else {
+    map.setTerrain(null);
+    if (animate) map.easeTo({ pitch: 0, bearing: 0, duration: 700 });
+  }
+}
+document.getElementById("terrain").addEventListener("change", async e => { await setTerrain(e.target.checked); layersChanged(); });
+document.querySelectorAll("[data-ex]").forEach(b => b.addEventListener("click", () => {
+  setTerrain(true, Number(b.dataset.ex), false); syncURL();
+}));
+
 // ---- Interval toggle -----------------------------------------------------
 function setInterval_(n) {
   if (![1, 5, 10].includes(n)) n = 1;
-  for (const b of document.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(Number(b.dataset.int) === n));
+  for (const b of document.querySelectorAll("[data-int]")) b.setAttribute("aria-pressed", String(Number(b.dataset.int) === n));
   if (!map.getLayer("c1")) return;
   map.setLayoutProperty("c1", "visibility", n === 1 ? "visible" : "none");
   map.setLayoutProperty("c5", "visibility", n <= 5 ? "visible" : "none");
@@ -311,7 +365,7 @@ function setInterval_(n) {
   syncURL();
 }
 let current = 1;
-document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => setInterval_(Number(b.dataset.int))));
+document.querySelectorAll("[data-int]").forEach(b => b.addEventListener("click", () => setInterval_(Number(b.dataset.int))));
 function setHillshade(on) {
   if (map.getLayer("hillshade")) map.setLayoutProperty("hillshade", "visibility", on ? "visible" : "none");
 }
@@ -329,13 +383,13 @@ map.on("click", () => openLayers(false));
 map.on("dragstart", () => openLayers(false));
 function updateLayersBadge() {
   // Count the extra layers that are switched on (hillshade is on by default, so it doesn't count).
-  const n = ["bike", "rivers"].filter(id => !document.getElementById(id + "-wrap").hidden && document.getElementById(id).checked).length;
+  const n = ["terrain", "bike", "rivers"].filter(id => !document.getElementById(id + "-wrap").hidden && document.getElementById(id).checked).length;
   const badge = document.getElementById("layers-count");
   badge.textContent = n; badge.hidden = n === 0;
   layersBtn.setAttribute("aria-label", n ? `Layers, ${n} on` : "Layers");
 }
 function layersChanged() { updateLayersBadge(); syncURL(); }
-// Keep ?int= ?bike= ?rivers= ?hs= in the address bar so a copied link opens the same view.
+// Keep ?int= ?bike= ?rivers= ?3d= ?hs= in the address bar so a copied link opens the same view.
 function syncURL() {
   if (!ready) return;
   const q = new URLSearchParams(location.search);
@@ -343,6 +397,7 @@ function syncURL() {
   set("int", current === 1 ? null : current);
   set("bike", document.getElementById("bike").checked ? 1 : null);
   set("rivers", document.getElementById("rivers").checked ? 1 : null);
+  set("3d", document.getElementById("terrain").checked ? exaggeration : null);
   set("hs", map.getLayer("hillshade") && !document.getElementById("hs").checked ? 0 : null);
   const qs = q.toString();
   history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
