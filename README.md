@@ -91,6 +91,13 @@ same smoothed 2023 DTM.
   than 600 m is treated as a bridge and replaced by a straight deck. Profiles are
   extended 250 m past each end, so a bridge that is its own segment (the Bloor Viaduct,
   the Leaside Bridge) still gets detected. Such pieces carry `bridge = 1`.
+  The deck runs between the tops of the outermost ravine walls; the climb to the top
+  looks 20 m ahead, so a ledge partway up a wall doesn't end the deck early (that left
+  a false 19 % piece at the Bloor Viaduct's west end until Dec 2026).
+- **Underpasses:** where a route passes under a rail or highway bridge, the DTM can keep
+  the embankment across the road as a steep hump (Bay, Yonge, Ellis, Eglinton E). The
+  same test on the flipped profile, over spans up to 100 m, cuts those humps out. Each
+  50 m piece uses whichever cleaned profile (with or without the hump cut) climbs less.
 - Legend classes: 0–2 % flat, 2–4 % gentle, 4–6 % moderate, 6–9 % steep, 9 %+ very
   steep. These are common cycling-planning breakpoints, not an official City scale.
 - Result (Dec 2026): 76 % of the network is under 2 %, 1.3 % (11 km) is over 9 %.

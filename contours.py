@@ -458,9 +458,72 @@ BRIDGE_WINDOW_M = 600.0   # longest bridge span we try to detect (Leaside, Bloor
 BRIDGE_EXTEND_M = 250.0   # look this far past each end, along the line's heading
 BRIDGE_MIN_DEPTH_M = 4.0  # dip under the deck that suggests a bridge
 BRIDGE_WALL_GRADE = 0.25  # steepest 15 m of the dip; ravine walls are, streets are not
+BRIDGE_LOOKAHEAD_M = 20.0  # climb past ledges/flat spots shorter than this on a wall
+BRIDGE_WALL_START = 0.12   # 10 m slope that marks a ravine wall under a deck
+BRIDGE_CLIMB_GRADE = 0.08  # keep climbing to the deck while steeper than this
+BRIDGE_MAX_DECK_GRADE = 0.06  # bridge decks are close to level
+UNDERPASS_WINDOW_M = 100.0     # widest overpass embankment cut from under a route
+UNDERPASS_MIN_HEIGHT_M = 2.0   # hump above the road that suggests an overpass
 
 
-def _bridge_fill(z, step):
+def _climb(z, i, d, m, step, grade=None):
+    """From i, walk in direction d (+1/-1) up a ravine wall to its top.
+
+    Each move jumps to the highest sample within the next m samples, as long
+    as that sample is more than BRIDGE_CLIMB_GRADE above the current one
+    (averaged over the jump), so short flat bits
+    on the wall are stepped over.
+    """
+    import numpy as np
+
+    n = len(z)
+    while True:
+        lo, hi = (i - m, i) if d < 0 else (i + 1, i + m + 1)
+        lo, hi = max(0, lo), min(n, hi)
+        if lo >= hi:
+            return i
+        seg = z[lo:hi]
+        j = lo + int(np.argmax(seg))
+        if z[j] <= z[i] + (grade or BRIDGE_CLIMB_GRADE) * abs(j - i) * step:
+            return i
+        i = j
+
+
+def _span_walls(z, g, step):
+    """Bridge ends for dip g: the tops of its outermost ravine walls.
+
+    Islands, rail beds and roads under a long viaduct stay inside the span.
+    From the first and last steep 10 m stretch, climb on up to the deck level,
+    looking BRIDGE_LOOKAHEAD_M ahead rather than one sample, so a ledge or
+    flat pair of samples halfway up the wall doesn't end the climb (Bloor
+    Viaduct's west end stopped 30 m short like that: a false 24 % ramp). The
+    climb grade sits above ordinary approach-road grades, so it stops at the
+    deck instead of running on up the valley road.
+    """
+    import numpy as np
+
+    n = len(z)
+    k = max(1, int(10 / step))
+    lo, hi = max(0, g[0] - k), min(n - 1, g[-1] + k)
+    sl = np.abs(z[lo + k:hi + 1] - z[lo:hi + 1 - k]) / (k * step)
+    steep = np.flatnonzero(sl > BRIDGE_WALL_START)
+    if not steep.size:
+        return None, None
+    m = max(1, int(BRIDGE_LOOKAHEAD_M / step))
+    return (_climb(z, lo + steep[0], -1, m, step),
+            _climb(z, lo + steep[-1] + k, +1, m, step))
+
+
+def _span_climb(z, g, step):
+    """Original rule: from the dip's edges, climb sample by sample while > 3 %."""
+    a, b = g[0], g[-1]
+    n = len(z)
+    while a > 0 and z[a - 1] > z[a] + 0.03 * step: a -= 1
+    while b < n - 1 and z[b + 1] > z[b] + 0.03 * step: b += 1
+    return a, b
+
+
+def _bridge_fill(z, step, window=BRIDGE_WINDOW_M, min_depth=BRIDGE_MIN_DEPTH_M):
     """Replace bridge dips with a straight deck.
 
     The DTM is bare earth, so a bridge over a ravine looks like a plunge to the
@@ -471,7 +534,7 @@ def _bridge_fill(z, step):
     import numpy as np
 
     n = len(z)
-    w = int(0.7 * BRIDGE_WINDOW_M / step)   # search window on each side
+    w = int(0.7 * window / step)   # search window on each side
     fill = z.copy()
     for i in range(n):
         lo, hi = max(0, i - w), min(n, i + w + 1)
@@ -485,24 +548,28 @@ def _bridge_fill(z, step):
     depth = fill - z
     out = z.copy()
     bridged = np.zeros(n, bool)
-    run = np.flatnonzero(depth > BRIDGE_MIN_DEPTH_M)
+    run = np.flatnonzero(depth > min_depth)
     if run.size:
         groups = np.split(run, np.flatnonzero(np.diff(run) > 1) + 1)
         for g in groups:
-            # climb out of the dip on both sides to the abutments (local highs)
-            a, b = g[0], g[-1]
-            # stop where the climb flattens out (< 3 %): that's the deck level
-            while a > 0 and z[a - 1] > z[a] + 0.03 * step: a -= 1
-            while b < n - 1 and z[b + 1] > z[b] + 0.03 * step: b += 1
-            if (b - a) * step > BRIDGE_WINDOW_M or b - a < 2:
-                continue
-            deck = z[a] + (z[b] - z[a]) * (np.arange(a, b + 1) - a) / (b - a)
-            if (deck - z[a:b + 1]).max() < BRIDGE_MIN_DEPTH_M:
-                continue
-            k = max(2, int(15 / step))
-            seg = z[a:b + 1]
-            wall = (np.abs(seg[k:] - seg[:-k]).max() / (k * step)) if len(seg) > k else 0
-            if wall > BRIDGE_WALL_GRADE:
+            # Two ways to find the bridge ends; keep the longest span that
+            # looks like a bridge (each one misses some bridges on its own).
+            best = None
+            for walls, (a, b) in ((1, _span_walls(z, g, step)), (0, _span_climb(z, g, step))):
+                if a is None or (b - a) * step > window or b - a < 2:
+                    continue
+                if walls and abs(z[b] - z[a]) > BRIDGE_MAX_DECK_GRADE * (b - a) * step:
+                    continue   # a ramp up a hillside, not a bridge deck
+                deck = z[a] + (z[b] - z[a]) * (np.arange(a, b + 1) - a) / (b - a)
+                if (deck - z[a:b + 1]).max() < min_depth:
+                    continue
+                k = max(2, int(15 / step))
+                seg = z[a:b + 1]
+                wall = (np.abs(seg[k:] - seg[:-k]).max() / (k * step)) if len(seg) > k else 0
+                if wall > BRIDGE_WALL_GRADE and (best is None or b - a > best[1] - best[0]):
+                    best = (a, b, deck)
+            if best:
+                a, b, deck = best
                 out[a:b + 1] = np.maximum(z[a:b + 1], deck)
                 bridged[a:b + 1] = True
     return out, bridged
@@ -550,17 +617,33 @@ def bike_grades(args):
                 continue
             idx = np.arange(len(z))
             z = np.interp(idx, idx[valid], z[valid])
-            z, bridged = _bridge_fill(z, GRADE_STEP_M)
+            # Two clean-ups of the bare-earth profile:
+            #  A. bridges only: fill ravine dips under decks;
+            #  B. first cut overpass humps (a road under a rail or highway
+            #     bridge, where the lidar ground keeps the embankment across
+            #     the road: Bay, Yonge, Ellis, Eglinton E underpasses) with the
+            #     same dip test on the flipped profile over short spans, then
+            #     fill bridges.
+            # Each one breaks a few places the other gets right (a bridge deck
+            # left in the lidar looks like a hump; an overpass hump looks like
+            # a bridge abutment), so each piece takes whichever profile climbs
+            # less over it: both only ever remove artefacts.
             core = slice(len(pre), len(pre) + len(pts))
-            z, bridged = z[core], bridged[core]
-            if len(z) > k:
-                zp = np.pad(z, (k // 2, k - 1 - k // 2), mode="edge")
-                z = np.convolve(zp, kernel, mode="valid")
+            cut = -_bridge_fill(-z, GRADE_STEP_M, UNDERPASS_WINDOW_M, UNDERPASS_MIN_HEIGHT_M)[0]
+            profiles = []
+            for zz0 in (z, cut):
+                zf, br = _bridge_fill(zz0, GRADE_STEP_M)
+                zf, br = zf[core], br[core]
+                if len(zf) > k:
+                    zp = np.pad(zf, (k // 2, k - 1 - k // 2), mode="edge")
+                    zf = np.convolve(zp, kernel, mode="valid")
+                profiles.append((zf, br))
             npieces = max(1, int(round(L / GRADE_PIECE_M)))
             edges = np.linspace(0, L, npieces + 1)
             for a, b in zip(edges[:-1], edges[1:]):
-                za, zb = np.interp([a, b], s, z)
                 sel = (s >= a) & (s <= b)
+                z, bridged = min(profiles, key=lambda p: np.abs(np.diff(p[0][sel])).sum())
+                za, zb = np.interp([a, b], s, z)
                 # steepest 20 m within the piece, so short ramps still show
                 ss, zz = s[sel], z[sel]
                 m = max(1, int(20 / GRADE_STEP_M))
