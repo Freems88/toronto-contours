@@ -133,7 +133,11 @@ so it needs no CDN. Settings sit at the top of the script:
 - `ZXY = true` serves a z/x/y directory instead of PMTiles.
 - The URL hash `#map=zoom/lat/lng` keeps the position for sharing.
   `?int=5` or `?int=10` opens with that interval. `?bike=1` and `?rivers=1` open with
-  those layers on.
+  those layers on, and `?hs=0` opens with hillshade off. The page keeps these in the
+  address bar as you change them, so a copied link opens the same view.
+- Optional layers (hillshade, bike steepness, buried creeks) live in one **Layers**
+  button. A row only appears when its data file is present; add a new layer as another
+  `.layer-row` in `#layers-menu`.
 - OG tags: set `og:url` and an absolute `og:image` URL when you deploy.
   Social sites need absolute URLs.
 
