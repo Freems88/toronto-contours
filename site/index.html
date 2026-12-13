@@ -126,13 +126,11 @@
   .pb-go:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #pb-status { font-size:13px; color:#6b5a4a; }
   #pb-status a { color:var(--accent); font-weight:600; }
-  .mb-try { font-size:13px; color:#6b5a4a; margin:0 0 8px; }
-  .mb-try button, .mb-sec { border:1px solid #d6cfc4; border-radius:999px; background:#fff; color:var(--ink); font:inherit; font-size:13px;
-                            padding:5px 11px; min-height:32px; cursor:pointer; margin:2px 2px 0 0; }
-  .mb-sec { border-radius:9px; font-size:15px; padding:8px 13px; min-height:40px; margin:0; }
-  .mb-try button:hover, .mb-sec:hover:not(:disabled) { background:#f4ece2; }
+  .mb-sec { border:1px solid #d6cfc4; border-radius:999px; background:#fff; color:var(--ink); font:inherit; font-size:15px;
+                            padding:8px 13px; min-height:40px; cursor:pointer; margin:0; border-radius:9px; }
+  .mb-sec:hover:not(:disabled) { background:#f4ece2; }
   .mb-sec:disabled { opacity:.45; cursor:default; }
-  .mb-try button:focus-visible, .mb-sec:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .mb-sec:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #mb-status { font-size:13px; color:#6b5a4a; }
   #mb-result { margin-top:10px; border-top:1px solid #f0ebe3; padding-top:8px; }
   .mb-big { font-size:22px; font-weight:700; color:var(--accent); line-height:1.15; }
@@ -229,10 +227,6 @@
   <div id="measure-box" class="print-box measure-box" role="group" aria-labelledby="mb-title" hidden>
     <div class="pb-title" id="mb-title">How much is in that hill?</div>
     <p class="pb-note" id="mb-help">Tap points around the foot of a hill, then tap the first one again.<span class="sr-only"> With the keyboard, focus the map, move it and press Enter to add the centre as a point, Backspace to remove one.</span></p>
-    <div class="mb-try" id="mb-try">Try Toronto's old landfill hills:
-      <button type="button" data-try="beare">Beare Hill</button>
-      <button type="button" data-try="centennial">Centennial Park</button>
-    </div>
     <div class="pb-actions">
       <button type="button" class="pb-go" id="mb-done" disabled>Done</button>
       <button type="button" class="mb-sec" id="mb-undo" disabled>Undo</button>
@@ -1104,11 +1098,6 @@ const measureBtn = document.getElementById("measure-btn");
 const measureBox = document.getElementById("measure-box");
 const mbDone = document.getElementById("mb-done"), mbUndo = document.getElementById("mb-undo"), mbClear = document.getElementById("mb-clear");
 const mbStatus = document.getElementById("mb-status"), mbResult = document.getElementById("mb-result");
-// Outlines of Toronto's two big old landfill hills, traced from the terrain tiles.
-const HILLS = {
-  beare: { name: "Beare Hill (the old Beare Road landfill)", ring: [[-79.16787, 43.82954], [-79.16422, 43.83063], [-79.15993, 43.83016], [-79.15778, 43.82691], [-79.15714, 43.82505], [-79.15864, 43.82289], [-79.16121, 43.82211], [-79.16422, 43.82351], [-79.16636, 43.82567], [-79.16808, 43.82784]] },
-  centennial: { name: "Centennial Park's hill", ring: [[-79.59174, 43.65673], [-79.59024, 43.65719], [-79.58788, 43.65579], [-79.58724, 43.65471], [-79.58831, 43.65362], [-79.58981, 43.65347], [-79.59067, 43.65424], [-79.59174, 43.65517], [-79.59217, 43.65626]] },
-};
 let measuring = false, ring = [], closed = false, hover = null, measureSeq = 0, peakLL = null;
 
 function measureData() {
@@ -1213,11 +1202,6 @@ function undoPoint() {
 mbUndo.addEventListener("click", undoPoint);
 mbClear.addEventListener("click", () => { clearOutline(); say("Outline cleared."); });
 mbDone.addEventListener("click", () => finishOutline());
-document.querySelectorAll("[data-try]").forEach(b => b.addEventListener("click", () => {
-  const h = HILLS[b.dataset.try];
-  ring = h.ring.map(p => [...p]);
-  finishOutline(true, h.name).then(fitOutline);
-}));
 // Frame the outline in the part of the screen the panel doesn't cover.
 function fitOutline() {
   if (!closed) return;

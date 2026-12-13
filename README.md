@@ -186,8 +186,7 @@ The map is visual, so the page also says the height of the ground in words.
 ## Hill volume (shovel button)
 
 The shovel button by the title measures how much is in a hill. Tap points around its foot
-and close the outline (or pick Beare Hill or Centennial Park, Toronto's two big old landfill
-hills). It runs in the browser on the 3D terrain tiles (z13, ~7 m cells), so it adds no files.
+and close the outline. It works on any mound in the city. It runs in the browser on the 3D terrain tiles (z13, ~7 m cells), so it adds no files.
 
 - **Draped base:** the floor under the hill is a smooth surface stretched across the outline,
   solved as Laplace's equation (over-relaxation) with the heights just outside the outline as
