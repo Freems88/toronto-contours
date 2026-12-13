@@ -126,7 +126,28 @@
   .pb-go:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #pb-status { font-size:13px; color:#6b5a4a; }
   #pb-status a { color:var(--accent); font-weight:600; }
-  @media (max-width:520px) { #legend .lg-title, #legend em, .legend .lg-title { display:none; } #legend .lg-row, .legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } .layer-row small { display:none; } #hint { display:none; } }
+  .mb-try { font-size:13px; color:#6b5a4a; margin:0 0 8px; }
+  .mb-try button, .mb-sec { border:1px solid #d6cfc4; border-radius:999px; background:#fff; color:var(--ink); font:inherit; font-size:13px;
+                            padding:5px 11px; min-height:32px; cursor:pointer; margin:2px 2px 0 0; }
+  .mb-sec { border-radius:9px; font-size:15px; padding:8px 13px; min-height:40px; margin:0; }
+  .mb-try button:hover, .mb-sec:hover:not(:disabled) { background:#f4ece2; }
+  .mb-sec:disabled { opacity:.45; cursor:default; }
+  .mb-try button:focus-visible, .mb-sec:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #mb-status { font-size:13px; color:#6b5a4a; }
+  #mb-result { margin-top:10px; border-top:1px solid #f0ebe3; padding-top:8px; }
+  .mb-big { font-size:22px; font-weight:700; color:var(--accent); line-height:1.15; }
+  .mb-big small { display:block; font-size:13px; font-weight:400; color:#6b5a4a; }
+  .mb-stats { display:grid; grid-template-columns:1fr auto; gap:3px 12px; margin:8px 0 4px; font-size:13.5px; }
+  .mb-stats dt { color:#6b5a4a; } .mb-stats dd { margin:0; font-weight:600; text-align:right; white-space:nowrap; }
+  .measure-box.done #mb-done { display:none; }
+  .mb-how { font-size:12.5px; color:#6b5a4a; margin-top:4px; }
+  .mb-how summary { cursor:pointer; color:var(--accent); font-weight:600; padding:4px 0; }
+  .mb-how p { margin:4px 0; }
+  .mb-how summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .measure-box.started #mb-help { display:none; }
+  body.measuring #hint { display:none; }
+  body.measuring .maplibregl-canvas { cursor:crosshair; }
+  @media (max-width:520px) { .mb-big { font-size:19px; } .mb-stats { font-size:13px; margin-top:6px; } #legend .lg-title, #legend em, .legend .lg-title { display:none; } #legend .lg-row, .legend .lg-row { gap:4px 8px; } #readout { bottom:max(64px, calc(env(safe-area-inset-bottom) + 58px)); } .panel h1 { font-size:15px; } .seg button { padding:7px 10px; } .layer-row small { display:none; } #hint { display:none; } }
 </style>
 </head>
 <body>
@@ -143,6 +164,9 @@
   </button>
   <button type="button" class="icon-btn" id="print-btn" aria-expanded="false" aria-controls="print-box" aria-label="Save a print-quality image" title="Save a print-quality image">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>
+  </button>
+  <button type="button" class="icon-btn" id="measure-btn" aria-expanded="false" aria-controls="measure-box" aria-label="Measure how much is in a hill" title="Measure how much is in a hill">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17.5 3 3.5 3.5"/><path d="m19.25 4.75-7.5 7.5"/><path d="M9.6 10.1 13.9 14.4 9.2 19.1a3 3 0 0 1-4.2 0L4.9 19a3 3 0 0 1 0-4.2z"/></svg>
   </button>
   </div>
   </div>
@@ -200,6 +224,34 @@
     <div class="pb-actions">
       <button type="button" class="pb-go" id="pb-go">Save image</button>
       <span id="pb-status" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+  <div id="measure-box" class="print-box measure-box" role="group" aria-labelledby="mb-title" hidden>
+    <div class="pb-title" id="mb-title">How much is in that hill?</div>
+    <p class="pb-note" id="mb-help">Tap points around the foot of a hill, then tap the first one again.<span class="sr-only"> With the keyboard, focus the map, move it and press Enter to add the centre as a point, Backspace to remove one.</span></p>
+    <div class="mb-try" id="mb-try">Try Toronto's old landfill hills:
+      <button type="button" data-try="beare">Beare Hill</button>
+      <button type="button" data-try="centennial">Centennial Park</button>
+    </div>
+    <div class="pb-actions">
+      <button type="button" class="pb-go" id="mb-done" disabled>Done</button>
+      <button type="button" class="mb-sec" id="mb-undo" disabled>Undo</button>
+      <button type="button" class="mb-sec" id="mb-clear" disabled>Clear</button>
+      <span id="mb-status"></span>
+    </div>
+    <div id="mb-result" hidden>
+      <div class="mb-big"><span id="mb-vol"></span><small id="mb-pools"></small></div>
+      <dl class="mb-stats">
+        <dt>Height above surroundings</dt><dd id="mb-peak"></dd>
+        <dt>Footprint</dt><dd id="mb-area"></dd>
+        <dt>Average depth</dt><dd id="mb-depth"></dd>
+        <dt>With a flat base</dt><dd id="mb-flat"></dd>
+      </dl>
+      <details class="mb-how"><summary>How it's worked out</summary>
+        <p>It counts everything above a smooth surface stretched across your outline, like a lid resting on the ground around the hill, as if the hill weren't there. That handles hills on sloping ground.</p>
+        <p>The flat-base number measures from a level floor at the outline's lowest point instead, so it also counts the slope under the hill.</p>
+        <p>Heights come from a ~7 m grid of the 2023 lidar. Nobody can see the old ground under the fill, so treat it as a good guess.</p>
+      </details>
     </div>
   </div>
   <div id="layers-menu" class="layers-menu" role="group" aria-label="Map layers" hidden>
@@ -411,6 +463,7 @@ map.on("load", async () => {
 
   if (params.get("hs") === "0" && map.getLayer("hillshade")) { document.getElementById("hs").checked = false; setHillshade(false); }
   setInterval_(Number(params.get("int")) || 1);
+  initMeasure();
   ready = true;
   updateLayersBadge();
 });
@@ -483,7 +536,7 @@ document.getElementById("hs").addEventListener("change", e => { setHillshade(e.t
 const layersBtn = document.getElementById("layers-btn");
 const layersMenu = document.getElementById("layers-menu");
 function showLayerRow(id) { document.getElementById(id).hidden = false; layersBtn.hidden = false; }
-function openLayers(open) { layersMenu.hidden = !open; layersBtn.setAttribute("aria-expanded", String(open)); if (open) openPrint(false); }
+function openLayers(open) { layersMenu.hidden = !open; layersBtn.setAttribute("aria-expanded", String(open)); if (open) { openPrint(false); openMeasure(false); } }
 layersBtn.addEventListener("click", () => openLayers(layersMenu.hidden));
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !layersMenu.hidden) { openLayers(false); layersBtn.focus(); } });
 // Tapping or dragging the map tucks the menus away so the map stays clear.
@@ -506,8 +559,9 @@ function syncURL() {
   set("bike", document.getElementById("bike").checked ? 1 : null);
   set("rivers", document.getElementById("rivers").checked ? 1 : null);
   set("3d", document.getElementById("terrain").checked ? exaggeration : null);
+  set("vol", measureParam());
   set("hs", map.getLayer("hillshade") && !document.getElementById("hs").checked ? 0 : null);
-  const qs = q.toString();
+  const qs = q.toString().replace(/%2C/g, ",").replace(/%7E/g, "~");
   history.replaceState(history.state, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
 }
 
@@ -586,10 +640,10 @@ function show(e, radius) {
   map.setFilter("c-hi", ["==", ["get", "elev"], z]);
 }
 let raf = 0;
-map.on("mousemove", e => { if (e.originalEvent.pointerType === "touch") return; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => show(e, 30)); });
+map.on("mousemove", e => { if (e.originalEvent.pointerType === "touch" || measuring) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => show(e, 30)); });
 map.on("mouseout", () => { readout.classList.remove("on"); map.getLayer("c-hi") && map.setFilter("c-hi", ["==", ["get", "elev"], -9999]); });
 // A tap or click also tells screen readers what the readout says.
-map.on("click", e => { show(e, 44); if (readout.classList.contains("on")) say(readout.textContent.replace(/ m\b/g, " metres")); });
+map.on("click", e => { if (measuring) return; show(e, 44); if (readout.classList.contains("on")) say(readout.textContent.replace(/ m\b/g, " metres")); });
 
 // ---- Height at a point -------------------------------------------------------
 // Reads the 3D terrain tiles directly (one ~60 KB tile per area, cached), so a
@@ -818,7 +872,7 @@ let found = [], active = -1, searchSeq = 0, searchTimer = 0;
 function openSearch(open) {
   searchBox.hidden = !open;
   searchBtn.setAttribute("aria-expanded", String(open));
-  if (open) { openPrint(false); searchInput.focus(); loadIndex().catch(() => {}); }
+  if (open) { openPrint(false); openMeasure(false); searchInput.focus(); loadIndex().catch(() => {}); }
   else closeResults();
 }
 function closeResults() { resultsEl.hidden = true; searchInput.setAttribute("aria-expanded", "false"); searchInput.removeAttribute("aria-activedescendant"); active = -1; }
@@ -950,7 +1004,7 @@ function updatePrintUI() {
 function openPrint(open) {
   printBox.hidden = !open;
   printBtn.setAttribute("aria-expanded", String(open));
-  if (open) { openSearch(false); openLayers(false); updatePrintUI(); }
+  if (open) { openSearch(false); openLayers(false); openMeasure(false); updatePrintUI(); }
 }
 printBtn.addEventListener("click", () => openPrint(printBox.hidden));
 pbPaper.addEventListener("change", () => { paper = pbPaper.value; updatePrintUI(); if (paper === "custom") pbCW.focus(); });
@@ -995,6 +1049,7 @@ async function savePrint() {
   document.body.append(box);
   const style = map.getStyle();
   if (!streets) style.layers = style.layers.filter(l => l.type === "background" || OUR_SOURCES.has(l.source));
+  style.layers = style.layers.filter(l => l.source !== "measure");
   // Fill the paper with the middle of the screen view.
   const c = map.getContainer();
   const zoom = Math.min(19, map.getZoom() + Math.log2(Math.max(cssW / c.clientWidth, cssH / c.clientHeight)));
@@ -1037,6 +1092,257 @@ async function savePrint() {
   }
 }
 pbGo.addEventListener("click", savePrint);
+
+// ---- Hill volume ("how much is in that hill?") --------------------------------
+// Outline a hill and this estimates its volume from the same terrain tiles as
+// the spoken heights (a ~7 m grid, one ~60 KB tile per 3.5 km, nothing new to
+// download). The base is a smooth surface stretched across the outline (the
+// solution of Laplace's equation with the outline's heights as its edge), so a
+// hill on sloping ground isn't credited with the slope under it. A flat base at
+// the outline's lowest point is shown beside it for comparison.
+const measureBtn = document.getElementById("measure-btn");
+const measureBox = document.getElementById("measure-box");
+const mbDone = document.getElementById("mb-done"), mbUndo = document.getElementById("mb-undo"), mbClear = document.getElementById("mb-clear");
+const mbStatus = document.getElementById("mb-status"), mbResult = document.getElementById("mb-result");
+// Outlines of Toronto's two big old landfill hills, traced from the terrain tiles.
+const HILLS = {
+  beare: { name: "Beare Hill (the old Beare Road landfill)", ring: [[-79.16787, 43.82954], [-79.16422, 43.83063], [-79.15993, 43.83016], [-79.15778, 43.82691], [-79.15714, 43.82505], [-79.15864, 43.82289], [-79.16121, 43.82211], [-79.16422, 43.82351], [-79.16636, 43.82567], [-79.16808, 43.82784]] },
+  centennial: { name: "Centennial Park's hill", ring: [[-79.59174, 43.65673], [-79.59024, 43.65719], [-79.58788, 43.65579], [-79.58724, 43.65471], [-79.58831, 43.65362], [-79.58981, 43.65347], [-79.59067, 43.65424], [-79.59174, 43.65517], [-79.59217, 43.65626]] },
+};
+let measuring = false, ring = [], closed = false, hover = null, measureSeq = 0, peakLL = null;
+
+function measureData() {
+  const f = [];
+  const r = ring.map(p => [p[0], p[1]]);
+  if (closed && r.length >= 3) f.push({ type: "Feature", properties: { k: "poly" }, geometry: { type: "Polygon", coordinates: [[...r, r[0]]] } });
+  else if (r.length) {
+    const line = hover ? [...r, hover] : r;
+    if (line.length >= 2) f.push({ type: "Feature", properties: { k: "line" }, geometry: { type: "LineString", coordinates: line } });
+  }
+  if (!closed) r.forEach((p, i) => f.push({ type: "Feature", properties: { k: "pt", first: i === 0 ? 1 : 0 }, geometry: { type: "Point", coordinates: p } }));
+  if (closed && peakLL) f.push({ type: "Feature", properties: { k: "peak", label: peakLL.label }, geometry: { type: "Point", coordinates: peakLL.ll } });
+  return { type: "FeatureCollection", features: f };
+}
+function drawMeasure() { map.getSource("measure")?.setData(measureData()); }
+function updateMeasureUI() {
+  mbDone.disabled = closed || ring.length < 3;
+  mbUndo.disabled = !ring.length;
+  mbClear.disabled = !ring.length;
+  measureBox.classList.toggle("started", ring.length > 0);
+  measureBox.classList.toggle("done", closed && !mbResult.hidden);
+  if (!closed) mbStatus.textContent = ring.length ? `${ring.length} point${ring.length === 1 ? "" : "s"}` + (ring.length < 3 ? "" : ". Tap the first one, or Done, to finish") : "";
+  drawMeasure();
+}
+function initMeasure() {
+  map.addSource("measure", { type: "geojson", data: measureData() });
+  const A = "#9a3412";
+  map.addLayer({ id: "measure-fill", type: "fill", source: "measure", filter: ["==", ["get", "k"], "poly"], paint: { "fill-color": A, "fill-opacity": 0.12 } });
+  map.addLayer({ id: "measure-casing", type: "line", source: "measure", filter: ["in", ["get", "k"], ["literal", ["poly", "line"]]],
+    layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": "#fff", "line-width": 5, "line-opacity": 0.8 } });
+  map.addLayer({ id: "measure-line", type: "line", source: "measure", filter: ["in", ["get", "k"], ["literal", ["poly", "line"]]],
+    layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": A, "line-width": 2.5 } });
+  map.addLayer({ id: "measure-pts", type: "circle", source: "measure", filter: ["==", ["get", "k"], "pt"],
+    paint: { "circle-radius": ["case", ["==", ["get", "first"], 1], 7, 5], "circle-color": "#fff", "circle-stroke-color": A, "circle-stroke-width": 2.5 } });
+  map.addLayer({ id: "measure-peak", type: "circle", source: "measure", filter: ["==", ["get", "k"], "peak"],
+    paint: { "circle-radius": 4.5, "circle-color": A, "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: "measure-peak-label", type: "symbol", source: "measure", filter: ["==", ["get", "k"], "peak"],
+    layout: { "text-field": ["get", "label"], "text-font": ["Noto Sans Regular"], "text-size": 13, "text-offset": [0, -1.1], "text-anchor": "bottom", "text-allow-overlap": true },
+    paint: { "text-color": "#5a240a", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 1.8 } });
+  const v = params.get("vol");
+  if (v) {
+    const pts = v.split("~").map(p => p.split(",").map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
+    if (pts.length >= 3) { openMeasure(true, false); ring = pts; finishOutline(false).then(fitOutline); }
+  }
+}
+function measureParam() {
+  return closed && ring.length >= 3 ? ring.map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).join("~") : null;
+}
+function openMeasure(open, focus = true) {
+  if (open === measuring) return;
+  measuring = open;
+  measureBox.hidden = !open;
+  measureBtn.setAttribute("aria-expanded", String(open));
+  document.body.classList.toggle("measuring", open);
+  if (open) {
+    openSearch(false); openLayers(false); openPrint(false);
+    readout.classList.remove("on"); map.getLayer("c-hi") && map.setFilter("c-hi", ["==", ["get", "elev"], -9999]);
+    map.doubleClickZoom.disable();       // quick taps add points instead of zooming
+  } else {
+    clearOutline(); map.doubleClickZoom.enable();
+  }
+  updateMeasureUI();
+}
+measureBtn.addEventListener("click", () => openMeasure(!measuring));
+document.addEventListener("keydown", e => { if (e.key === "Escape" && measuring) { openMeasure(false); measureBtn.focus(); } });
+
+function clearOutline() {
+  ring = []; closed = false; hover = null; peakLL = null; ++measureSeq;
+  mbResult.hidden = true; mbStatus.textContent = "";
+  updateMeasureUI(); syncURL();
+}
+function addPoint(ll) {
+  if (closed) clearOutline();
+  ring.push([ll.lng, ll.lat]);
+  updateMeasureUI();
+  say(`Point ${ring.length} added.` + (ring.length >= 3 ? " Press Done to measure." : ""));
+}
+map.on("click", e => {
+  if (!measuring) return;
+  // Tapping near the first point closes the outline.
+  if (!closed && ring.length >= 3) {
+    const p0 = map.project(ring[0]);
+    if (Math.hypot(p0.x - e.point.x, p0.y - e.point.y) < 22) { finishOutline(); return; }
+  }
+  addPoint(e.lngLat);
+});
+map.on("mousemove", e => {
+  if (!measuring || closed || !ring.length || e.originalEvent.pointerType === "touch") return;
+  hover = [e.lngLat.lng, e.lngLat.lat]; drawMeasure();
+});
+map.getCanvas().addEventListener("keydown", e => {
+  if (!measuring) return;
+  if (e.key === "Enter") { e.preventDefault(); addPoint(map.getCenter()); }
+  else if (e.key === "Backspace" && ring.length && !closed) { e.preventDefault(); undoPoint(); }
+});
+function undoPoint() {
+  if (closed) { closed = false; peakLL = null; ++measureSeq; mbResult.hidden = true; syncURL(); }
+  else ring.pop();
+  updateMeasureUI();
+  say(ring.length ? `${ring.length} points left.` : "Outline cleared.");
+}
+mbUndo.addEventListener("click", undoPoint);
+mbClear.addEventListener("click", () => { clearOutline(); say("Outline cleared."); });
+mbDone.addEventListener("click", () => finishOutline());
+document.querySelectorAll("[data-try]").forEach(b => b.addEventListener("click", () => {
+  const h = HILLS[b.dataset.try];
+  ring = h.ring.map(p => [...p]);
+  finishOutline(true, h.name).then(fitOutline);
+}));
+// Frame the outline in the part of the screen the panel doesn't cover.
+function fitOutline() {
+  if (!closed) return;
+  const lngs = ring.map(p => p[0]), lats = ring.map(p => p[1]);
+  const r = document.querySelector(".panel").getBoundingClientRect();
+  const below = innerHeight - r.bottom, beside = innerWidth - r.right;
+  const pad = below > beside * 0.8 ? { top: r.bottom + 30, bottom: 50, left: 30, right: 30 } : { top: 50, bottom: 50, left: r.right + 40, right: 70 };
+  map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: pad, maxZoom: 16.5, duration: 900 });
+}
+
+async function finishOutline(announce = true, name = "") {
+  if (ring.length < 3) return;
+  closed = true; hover = null; peakLL = null;
+  updateMeasureUI(); syncURL();
+  const seq = ++measureSeq;
+  mbStatus.textContent = "Measuring…"; mbResult.hidden = true;
+  try {
+    const r = await hillVolume(ring);
+    if (seq !== measureSeq) return;
+    showVolume(r, announce, name);
+  } catch (e) {
+    if (seq !== measureSeq) return;
+    console.warn("Volume failed:", e);
+    mbStatus.textContent = e.message;
+    if (announce) say(e.message);
+  }
+}
+
+const fmtN = (n, d = 0) => n.toLocaleString("en-CA", { maximumFractionDigits: d });
+function fmtVol(v) {
+  if (v >= 1e6) return `${fmtN(v / 1e6, v >= 1e7 ? 0 : 1)} million m³`;
+  const p = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(v, 1))) - 1);   // two significant figures
+  return `${fmtN(Math.round(v / p) * p)} m³`;
+}
+function fmtArea(a) { return a >= 1e4 ? `${fmtN(a / 1e4, a >= 1e5 ? 0 : 1)} ha` : `${fmtN(Math.round(a / 10) * 10)} m²`; }
+function showVolume(r, announce, name) {
+  const pools = r.vol / 2500;               // a 50 × 25 × 2 m Olympic pool
+  document.getElementById("mb-vol").textContent = "≈ " + fmtVol(r.vol);
+  document.getElementById("mb-pools").textContent = r.vol < 50 ? "Barely anything above the ground around it" :
+    pools >= 1 ? `about ${fmtN(pools >= 20 ? Math.round(pools / 10) * 10 : Math.round(pools))} Olympic pools` :
+    `about ${fmtN(Math.round(r.vol / 10))} dump-truck loads`;
+  document.getElementById("mb-flat").textContent = fmtVol(r.flatVol);
+  document.getElementById("mb-peak").textContent = `${fmtN(r.peakAbove, r.peakAbove < 10 ? 1 : 0)} m (top ${Math.round(r.peakH + LAKE_M)} m)`;
+  document.getElementById("mb-area").textContent = fmtArea(r.area);
+  document.getElementById("mb-depth").textContent = `${fmtN(r.vol / r.area, 1)} m`;
+  mbResult.hidden = false; mbStatus.textContent = "";
+  updateMeasureUI();
+  peakLL = { ll: r.peakLL, label: `▲ ${Math.round(r.peakAbove)} m` };
+  drawMeasure();
+  if (announce) say(`${name ? name + ". " : ""}About ${fmtVol(r.vol).replace("m³", "cubic metres")}, ` +
+    `${document.getElementById("mb-pools").textContent}. The top is ${Math.round(r.peakAbove)} metres above the ground around it, ` +
+    `and the footprint is ${fmtArea(r.area).replace("ha", "hectares").replace("m²", "square metres")}. ` +
+    `A flat base at the outline's lowest point gives ${fmtVol(r.flatVol).replace("m³", "cubic metres")}.`);
+}
+
+// The volume itself. Works on the z13 terrain grid in world pixels.
+async function hillVolume(lls) {
+  const pts = lls.map(p => worldPx(p[0], p[1]));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.floor(Math.min(...xs)) - 2, y0 = Math.floor(Math.min(...ys)) - 2;
+  const W = Math.ceil(Math.max(...xs)) - x0 + 3, H = Math.ceil(Math.max(...ys)) - y0 + 3;
+  if (W * H > 600000) throw new Error("That outline is too big. Try one hill at a time (up to about 5 km across).");
+  // Ground heights (above the lake) for every cell in the box.
+  const g = new Float32Array(W * H);
+  const tiles = [];
+  for (let ty = Math.floor(y0 / DEM_T); ty <= Math.floor((y0 + H - 1) / DEM_T); ty++)
+    for (let tx = Math.floor(x0 / DEM_T); tx <= Math.floor((x0 + W - 1) / DEM_T); tx++) tiles.push([tx, ty]);
+  await Promise.all(tiles.map(async ([tx, ty]) => {
+    const d = await demTile(tx, ty);
+    if (!d) return;
+    const ax = Math.max(x0, tx * DEM_T), bx = Math.min(x0 + W, (tx + 1) * DEM_T);
+    const ay = Math.max(y0, ty * DEM_T), by = Math.min(y0 + H, (ty + 1) * DEM_T);
+    for (let y = ay; y < by; y++) for (let x = ax; x < bx; x++) {
+      const i = ((y - ty * DEM_T) * DEM_T + (x - tx * DEM_T)) * 4;
+      g[(y - y0) * W + (x - x0)] = (d[i] * 65536 + d[i + 1] * 256 + d[i + 2]) * 0.1 - 10000;
+    }
+  }));
+  // Which cell centres fall inside the outline (scanline, even-odd).
+  const inside = new Uint8Array(W * H);
+  let n = 0;
+  for (let y = 0; y < H; y++) {
+    const cy = y0 + y + 0.5, cuts = [];
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [ax, ay] = pts[j], [bx, by] = pts[i];
+      if ((ay > cy) !== (by > cy)) cuts.push(ax + (cy - ay) / (by - ay) * (bx - ax));
+    }
+    cuts.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < cuts.length; k += 2)
+      for (let x = Math.max(0, Math.ceil(cuts[k] - x0 - 0.5)); x < W && x + x0 + 0.5 < cuts[k + 1]; x++) { inside[y * W + x] = 1; n++; }
+  }
+  if (n < 6) throw new Error("That outline is too small to measure. Zoom out and draw around the whole hill.");
+  // Heights just outside the outline are the edge of the lid.
+  const lid = Float32Array.from(g), idx = [];
+  let edgeSum = 0, edgeN = 0, base = Infinity;
+  for (let i = 0; i < W * H; i++) {
+    if (inside[i]) { idx.push(i); continue; }
+    if (inside[i - 1] || inside[i + 1] || inside[i - W] || inside[i + W]) { edgeSum += g[i]; edgeN++; base = Math.min(base, g[i]); }
+  }
+  const start = edgeSum / edgeN;
+  for (const i of idx) lid[i] = start;
+  // Relax the lid (successive over-relaxation) until it stops moving.
+  const omega = 2 / (1 + Math.sin(Math.PI / Math.max(W, H)));
+  for (let it = 0; it < 4000; it++) {
+    let worst = 0;
+    for (const i of idx) {
+      const d = omega * ((lid[i - 1] + lid[i + 1] + lid[i - W] + lid[i + W]) * 0.25 - lid[i]);
+      lid[i] += d;
+      if (Math.abs(d) > worst) worst = Math.abs(d);
+    }
+    if (worst < 0.002) break;
+  }
+  const latC = (Math.min(...lls.map(p => p[1])) + Math.max(...lls.map(p => p[1]))) / 2;
+  const cell = 40075016.686 * Math.cos(latC * Math.PI / 180) / (DEM_T * 2 ** DEM_Z), A = cell * cell;
+  let vol = 0, flatVol = 0, peakAbove = -Infinity, peakI = idx[0], peakH = -Infinity;
+  for (const i of idx) {
+    const up = g[i] - lid[i];
+    if (up > 0) vol += up * A;
+    if (g[i] > base) flatVol += (g[i] - base) * A;
+    if (up > peakAbove) { peakAbove = up; peakI = i; }
+    if (g[i] > peakH) peakH = g[i];
+  }
+  const n2 = DEM_T * 2 ** DEM_Z, px = x0 + (peakI % W) + 0.5, py = y0 + Math.floor(peakI / W) + 0.5;
+  const peakLL = [px / n2 * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n2))) * 180 / Math.PI];
+  return { vol, flatVol, base, peakAbove: Math.max(0, peakAbove), peakH, area: n * A, peakLL };
+}
 </script>
 </body>
 </html>

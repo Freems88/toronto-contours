@@ -183,6 +183,25 @@ The map is visual, so the page also says the height of the ground in words.
   10 MB on disk in all. No geocoding service, no key, and searches never leave the browser.
   `city.json` (9 KB) is the simplified city limit, used to say "outside Toronto".
 
+## Hill volume (shovel button)
+
+The shovel button by the title measures how much is in a hill. Tap points around its foot
+and close the outline (or pick Beare Hill or Centennial Park, Toronto's two big old landfill
+hills). It runs in the browser on the 3D terrain tiles (z13, ~7 m cells), so it adds no files.
+
+- **Draped base:** the floor under the hill is a smooth surface stretched across the outline,
+  solved as Laplace's equation (over-relaxation) with the heights just outside the outline as
+  its edge. Volume is the sum of ground minus that surface over the cells inside. This doesn't
+  credit a hill on sloping ground with the slope under it.
+- **Flat base**, shown for comparison: a level floor at the outline's lowest point.
+- Also shown: height of the top above the draped base, footprint, average depth.
+- Beare Hill comes out at about 9.2 million m³ (flat base 14 million), 50 m above its
+  surroundings; Centennial Park's hill about 0.94 million m³, 27 m. A numpy check of
+  Beare (different rasterising and solver) gave 9.1 million.
+- It can't see the original ground under fill, so it measures what rises above today's
+  surroundings. `?vol=lng,lat~lng,lat~…` opens with an outline measured, for sharing.
+  Keyboard: focus the map, Enter adds the centre as a point, Backspace removes one.
+
 ## Frontend
 
 `site/index.html` is self-contained. MapLibre and pmtiles are vendored in `site/vendor/`,
@@ -192,7 +211,7 @@ so it needs no CDN. Settings sit at the top of the script:
 - `ZXY = true` serves a z/x/y directory instead of PMTiles.
 - The URL hash `#map=zoom/lat/lng` keeps the position for sharing.
   `?int=5` or `?int=10` opens with that interval. `?bike=1` and `?rivers=1` open with
-  those layers on, `?3d=3` opens in 3D (2, 3 or 5 is the height exaggeration), and `?hs=0` opens with hillshade off. The page keeps these in the
+  those layers on, `?3d=3` opens in 3D (2, 3 or 5 is the height exaggeration), `?hs=0` opens with hillshade off, and `?vol=` opens a measured hill outline. The page keeps these in the
   address bar as you change them, so a copied link opens the same view.
 - Optional layers (hillshade, bike steepness, buried creeks, 3D terrain) live in one **Layers**
   button. A row only appears when its data file is present; add a new layer as another
