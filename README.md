@@ -16,11 +16,13 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 | Cycling network | City of Toronto Open Data, *Cycling Network* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Place search (addresses, corners, place names) | City of Toronto Open Data, *Address Points (Municipal)* and *Intersection File* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Buried creeks ("lost rivers") and 1882 shoreline | Marcel Fortin, U of T Map & Data Library, with the Lost Rivers project and Geohistory-Géohistoire Canada: [*Lost Rivers -- Disappearing Rivers of Toronto*](https://doi.org/10.5683/SP2/2AHETH), Borealis, 2017 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| Depth to shale | Government of Ontario, [*Borehole*](https://data.ontario.ca/dataset/borehole) (historical, to 2012) and [*Well Records*](https://data.ontario.ca/dataset/well-records) (to July 2026) | [Open Government Licence – Ontario](https://www.ontario.ca/page/open-government-licence-ontario) |
 | Basemap | OpenFreeMap (OpenMapTiles schema, © OpenStreetMap contributors) | ODbL |
 
 **Attribution (used on the map):**
 > Contains information licensed under the Open Government Licence – Canada (NRCan HRDEM).
 > Contains information licensed under the Open Government Licence – Toronto.
+> Contains information licensed under the Open Government Licence – Ontario (boreholes and well records).
 > Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0.
 > Basemap © OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors.
 
@@ -76,6 +78,20 @@ in `build/<area>/`, and `make city` deletes `build/city` first.
    directory export.
 6. **hillshade (optional):** 2 m average, then `gdaldem hillshade -multidirectional`,
    web mercator, WebP MBTiles with overviews, then `pmtiles convert`.
+
+## Depth to shale
+
+An optional layer (`?shale=depth`, or `?shale=asl`), off until someone turns it on. Its lines, every 5 m, show either how far
+shale is below today's ground or the height of the top of shale above sea level. Tap the map, or search a place, for the
+likely depth there, how sure it is and the nearest boreholes that found rock. `make shale` builds it; `shale.py` says how.
+
+- About 6,100 holes that reach rock carry the surface. Another 52,000 stop in soil.
+- **Tested** by hiding whole 500 m blocks of holes: in "fair" areas (solid lines, 13% of the city) 8 in 10 estimates are
+  within 2.2 m, a bit over 3 m when the nearest hole is over 250 m away. In "rough" areas (dashed, 11%) it's about 6 m.
+  Everywhere else is left blank.
+- Checked only against other holes in the same records, not against any site's own geotechnical report.
+- **A guide only, not for design.** A site still needs its own boreholes. The records' water levels are left out: most are
+  decades old.
 
 ## Bike routes by steepness
 

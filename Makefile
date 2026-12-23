@@ -5,6 +5,7 @@
 #   make bike         cycling network coloured by grade (after make city)
 #   make terrain      small terrain-RGB tiles for the 3D view (~0.5 GB read, no 1 m download)
 #   make rivers       buried creeks (lost rivers) GeoJSON into site/data
+#   make shale        depth to shale from Ontario's open boreholes into site/data/shale (~460 MB download; needs mdbtools)
 #   make search       place search index (addresses, corners, places) into site/data/search
 #   make crops        smoothing before/after PNGs
 #   make site         copy tiles into site/data for local preview / GitHub Pages
@@ -16,8 +17,8 @@ RUN  ?= micromamba run -n $(ENV)
 SIGMA ?= 2
 export SIGMA
 
-.PHONY: all env test city bike terrain rivers search crops site serve clean
-all: city bike terrain rivers search site
+.PHONY: all env test city bike terrain rivers shale search crops site serve clean
+all: city bike terrain rivers shale search site
 
 env:
 	micromamba create -y -f environment.yml
@@ -38,6 +39,10 @@ terrain:
 
 rivers:
 	$(RUN) python contours.py lost-rivers
+
+shale:
+	$(RUN) python shale.py fetch
+	$(RUN) python shale.py build
 
 search:
 	$(RUN) python contours.py search-index
