@@ -102,6 +102,16 @@ likely depth there, how sure it is and the nearest boreholes that found rock. `m
 - **A guide only, not for design.** A site still needs its own boreholes. The records' water levels are left out: most are
   decades old.
 
+## Sandy ground
+
+An optional layer (`?sand=1`), off until someone turns it on, in turn with shale. Three bands show how much of the ground from 3 to
+12 m down is logged mainly as sand or gravel. `python sand.py build` makes it from the files `shale.py fetch` downloads; the top of
+`sand.py` says how.
+
+- About 22,200 holes cover those depths. **Tested** by hiding whole 500 m blocks: where the map says "mostly sand", 74% of spots
+  were over a third sand, against 36% across the city. Where it says "little sand", 90% were under a third.
+- The ground changes from lot to lot, so read it as an area's character. **A guide only, not for design.**
+
 ## Bike routes by steepness
 
 `make bike` (`python contours.py bike-grades`) takes the City of Toronto **Cycling Network**

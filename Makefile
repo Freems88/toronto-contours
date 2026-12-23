@@ -43,6 +43,7 @@ rivers:
 shale:
 	$(RUN) python shale.py fetch
 	$(RUN) python shale.py build
+	$(RUN) python sand.py build
 
 search:
 	$(RUN) python contours.py search-index
