@@ -10,10 +10,10 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="Toronto contours, every metre">
 <meta property="og:description" content="Every 1 m of elevation in the City of Toronto, from open lidar. Find the ravines, the old Lake Iroquois shoreline and your own street.">
-<meta property="og:image" content="https://freems88.github.io/toronto-contours/og.jpg">
+<meta property="og:image" content="https://contours.nestforge.ca/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:url" content="https://freems88.github.io/toronto-contours/">
+<meta property="og:url" content="https://contours.nestforge.ca/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="vendor/maplibre-gl.css">
 <style>
@@ -1167,7 +1167,7 @@ function credits(streets) {
   if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; NRCan Southern Ontario 3D model, Open Government Licence – Canada; a guide only`);
   if (streets && Object.values(map.getStyle().sources).some(s => s.type === "vector" && !String(s.url || "").startsWith("pmtiles:")))
     c.push("Streets: © OpenMapTiles © OpenStreetMap contributors");
-  return ["Toronto contours, every metre · freems88.github.io/toronto-contours", c.join(" · ")];
+  return ["Toronto contours, every metre · contours.nestforge.ca", c.join(" · ")];
 }
 // Tell printing apps the image's real size by writing its dpi into the PNG.
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
