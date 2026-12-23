@@ -235,7 +235,10 @@ def build():
     top, cls, mask = top.reshape(NY, NX), cls.reshape(NY, NX), inside.reshape(NY, NX)
     def smooth(a, s):
         ok = np.isfinite(a); return np.where(ok, gaussian_filter(np.where(ok, a, 0), s) / np.maximum(gaussian_filter(ok * 1., s), 1e-9), np.nan)
-    top = smooth(top, 1.6); fair, any_ = uniform_filter((cls == 2) * 1., 5) > .5, uniform_filter((cls >= 1) * 1., 5) > .5
+    raw, top = top, smooth(top, 1.6); own = good[good.src == 2]
+    if len(own):                                             # don't smooth a site's own holes away: full weight to 100 m, none past 300 m
+        w = np.clip(1.5 - cKDTree(own[["X", "Y"]].values).query(Q)[0].reshape(NY, NX) / 200, 0, 1); top = np.where(w > 0, w * raw + (1 - w) * top, top)
+    fair, any_ = uniform_filter((cls == 2) * 1., 5) > .5, uniform_filter((cls >= 1) * 1., 5) > .5
     cls = np.where(mask & fair, 2, np.where(mask & any_, 1, 0))
     ground = np.nanmean(np.stack([z[i::5, j::5] for i in range(5) for j in range(5)]), 0)
     depth = np.maximum(smooth(ground, 1.2) - top, 0)        # for lines and bands: the ground evened out over about 100 m
