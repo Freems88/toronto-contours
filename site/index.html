@@ -606,12 +606,12 @@ async function shaleAt(ll, name = "Here", mark = true) {
     add(`Ground ${z.toFixed(1)} m above sea level` + (c ? `, top of shale about ${Math.round(top)} m.` : "."), "soft");
     if (!c && g.soil[i] !== 255 && g.soil[i] >= 12) add(`Holes within 250 m go down ${Math.round(g.soil[i] / 2)} m without logging shale.`);
     const n = g.logs[i], t = g.till[i], tt = g.tilltop[i];
-    if (n !== 255 && n >= 5) add(`Till: in ${t}% of the ${n === 254 ? "254 or more" : n} older boreholes within 250 m` + (tt !== 255 && t >= 20 ? `, usually from ${(tt / 4).toFixed(1)} m down.` : "."), "soft");
+    if (n !== 255 && n >= 5) add(`Till: in ${t}% of the ${n === 254 ? "254 or more" : n} detailed borehole logs within 250 m` + (tt !== 255 && t >= 20 ? `, usually from ${(tt / 4).toFixed(1)} m down.` : "."), "soft");
     if (near.length) {
       const tb = add("", "", "table"), row = (cells, tag) => { const r = tb.insertRow(); for (const x of cells) { const q = document.createElement(tag); q.textContent = x; r.append(q); } };
       row(["Nearest holes to reach rock", "Rock at", "Drilled"], "th");
       for (const [m, h] of near) row([`${Math.round(m)} m away`, `${h[2]} m`, h[3] || "not given"], "td");
-    }
+    } else if (c) add("From boreholes in nearby sites' own reports, which aren't listed here.", "soft");
     add("A guide only, not for design. A site still needs its own boreholes.", "soft");
   }
   shaleCard.hidden = false; shaleCard.scrollTop = 0; document.body.classList.add("shale-open");

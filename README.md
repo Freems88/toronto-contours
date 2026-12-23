@@ -89,6 +89,9 @@ likely depth there, how sure it is and the nearest boreholes that found rock. `m
 - **Tested** by hiding whole 500 m blocks of holes: in "fair" areas (solid lines, 13% of the city) 8 in 10 estimates are
   within 2.2 m, a bit over 3 m when the nearest hole is over 250 m away. In "rough" areas (dashed, 11%) it's about 6 m.
   Everywhere else is left blank.
+- Boreholes from sites' own geotechnical reports can be added (`python shale.py check`, then `build`). They live in a private
+  file, `build/shale/reports.csv`: the surface uses them, but nothing in this repository or on the map lists them. The top
+  of `shale.py` has the columns and how far one site's holes are trusted.
 - Checked only against other holes in the same records, not against any site's own geotechnical report.
 - **A guide only, not for design.** A site still needs its own boreholes. The records' water levels are left out: most are
   decades old.

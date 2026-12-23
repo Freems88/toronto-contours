@@ -9,6 +9,8 @@
   python shale.py fetch           about 460 MB: both databases and the ground (needs mdbtools for mdb-export)
   python shale.py build           about 3 minutes
   python shale.py test            hides whole 500 m blocks of holes and predicts them from the rest
+  python shale.py check           reads build/shale/reports.csv and says what looks wrong in it
+  python shale.py at LAT LNG      what the map says at a point, with and without the reports
 
 Sources (Open Government Licence - Ontario): the Ontario Borehole Database (1875-2012, mostly 1955-1971) and the
 province's well records. Ground: NRCan HRDEM (Open Government Licence - Canada). Needs numpy, scipy, pandas, shapely,
@@ -18,7 +20,21 @@ How it works. The top of rock in a hole is the ground when it was drilled less t
 height is missing or more than 15 m off today's, today's is used. A hole 8 m or more off its neighbours, where those
 agree among themselves, is dropped. The rest are kriged as a height above sea level, and depth is today's ground less
 that. Holes that stop in soil do not push the surface down: tried, and it made the test worse, because many deep logs
-leave out the rock. They do take a place out of "fair" when they outnumber the holes that found rock."""
+leave out the rock. They do take a place out of "fair" when they outnumber the holes that found rock.
+
+Boreholes read from sites' own geotechnical reports are optional: build/shale/reports.csv, one row a hole, columns
+
+  site, hole, x, y, crs, ground, depth, rock, how, till, year, source
+
+  x, y, crs    easting and northing, or lng and lat, with the EPSG number they are in (4326, 26917, 2952, ...)
+  ground       surveyed ground height when drilled, m above sea level; blank if the report uses a local datum
+  depth        how deep the hole went, m; rock and till: depth to the top of each, m; blank if not met
+  how          "logged" or "cored" when rock was seen; "inferred" (auger refusal) is kept in the file but not used
+
+That file stays out of this public repository, and so do its holes: the surface uses them, holes.json never lists them.
+A site with 3 or more holes that reach rock counts as fair within 150 m and rough within 500 m, whatever else is near.
+Tested on 233 clusters of recent wells standing in for such sites: at 60 to 150 m, 8 in 10 other holes were within 2.3 m
+of the site's own level; at 350 to 500 m, 4.8 m. Fewer holes than that move the depth but colour nothing in."""
 import base64, gzip, json, math, os, subprocess, sys, urllib.request, zipfile
 import numpy as np
 
@@ -82,7 +98,30 @@ def tops(layers, hole, top, bottom):
     return s[after == 0].groupby(hole)[top].min().rename("rock"), s.groupby(hole)[bottom].max().rename("maxd")
 
 
-def load():
+COLUMNS = ["site", "hole", "x", "y", "crs", "ground", "depth", "rock", "how", "till", "year", "source"]
+
+
+def reports():
+    """The holes read from sites' own reports, or None when there is no file."""
+    import pandas as pd
+    from pyproj import Transformer
+    path = f"{B}/reports.csv"
+    if not os.path.exists(path): return None
+    r = pd.read_csv(path, dtype={"site": str, "hole": str, "how": str, "source": str}, skipinitialspace=True)
+    lost = [c for c in COLUMNS if c not in r]
+    if lost: sys.exit(f"{path} has no column: {', '.join(lost)}")
+    num = ["x", "y", "crs", "ground", "depth", "rock", "till", "year"]; r[num] = r[num].apply(pd.to_numeric, errors="raise")
+    if r[["site", "hole", "x", "y", "crs", "depth"]].isna().any().any(): sys.exit(f"{path}: every hole needs a site, hole, x, y, crs and depth")
+    r["how"] = r.how.fillna("").str.strip().str.lower()
+    odd = r[r.rock.notna() & ~r.how.isin(["logged", "cored", "inferred"])]
+    if len(odd): sys.exit(f"{path}: say how rock was found (logged, cored or inferred) at " + ", ".join(odd.site + " " + odd.hole))
+    r["X"], r["Y"] = np.nan, np.nan
+    for c, g in r.groupby("crs"):
+        r.loc[g.index, "X"], r.loc[g.index, "Y"] = Transformer.from_crs(int(c), 26917, always_xy=True).transform(g.x.values, g.y.values)
+    return r
+
+
+def load(use_reports=True):
     import pandas as pd, shapely
     area = city(); z = np.load(f"{B}/ground10.npy")
     read = lambda t, **k: pd.read_csv(f"{B}/{t}.csv", low_memory=False, encoding_errors="replace", **k)
@@ -96,7 +135,7 @@ def load():
     b["till"] = s[s.till].groupby("BOREHOLE_ID").TOP_DEPTH.min()
     b["depth"] = np.where(b.TOT_DEPTH > 0, b.TOT_DEPTH, b.maxd)
     b["year"] = pd.to_numeric(b.COMPL_YEAR, errors="coerce").where(lambda v: v > 1901)
-    b = b.assign(x=b.X.round(), y=b.Y.round(), src=0, was=b.ORIG_ELEV).drop_duplicates(["x", "y", "depth"])
+    b = b.assign(x=b.X.round(), y=b.Y.round(), src=0, site="", was=b.ORIG_ELEV).drop_duplicates(["x", "y", "depth"])
     w = read("tblBore_Hole", usecols=["BORE_HOLE_ID", "DATE_COMPLETED", "ZONE", "EAST83", "NORTH83", "UTMRC"])
     w = clip(w[(w.ZONE == 17) & w.UTMRC.isin([1, 2, 3, 4])], "EAST83", "NORTH83").set_index("BORE_HOLE_ID")     # placed within 100 m
     f = pd.concat(c[c.BORE_HOLE_ID.isin(w.index)] for c in read("tblFormation", chunksize=500000))
@@ -105,9 +144,11 @@ def load():
     f["rock"] = f.MAT1.astype(str).str.replace(".0", "", regex=False).isin(ROCK_CODES)
     for t in tops(f, "BORE_HOLE_ID", "t", "e"): w[t.name] = t
     y = pd.to_datetime(w.DATE_COMPLETED, format="%m/%d/%y %H:%M:%S", errors="coerce").dt.year
-    w = w[w.maxd.notna()].assign(depth=lambda d: d.maxd, year=y.where(y <= 2026, y - 100), src=1, was=np.nan, till=np.nan)
-    cols = ["X", "Y", "rock", "depth", "till", "year", "src", "was"]
-    d = pd.concat([b[cols], w[cols]], ignore_index=True)
+    w = w[w.maxd.notna()].assign(depth=lambda d: d.maxd, year=y.where(y <= 2026, y - 100), src=1, site="", was=np.nan, till=np.nan)
+    cols = ["X", "Y", "rock", "depth", "till", "year", "src", "site", "was"]
+    r = reports() if use_reports else None
+    if r is not None: r = r[r.how != "inferred"].assign(src=2, was=r.ground)
+    d = pd.concat([b[cols], w[cols]] + ([] if r is None else [r[cols]]), ignore_index=True)
     d["now"] = z[((Y1 - d.Y) / 10).astype(int), ((d.X - X0) / 10).astype(int)]; d = d[d.now.notna()]
     d["then"] = np.where((d.was > 70) & ((d.was - d.now).abs() < 15), d.was, d.now)
     j = np.random.default_rng(0).normal(0, .5, (len(d), 2)); d["jx"], d["jy"] = d.X + j[:, 0], d.Y + j[:, 1]     # no two in one spot
@@ -116,9 +157,9 @@ def load():
     from scipy.spatial import cKDTree
     P = rock[["jx", "jy"]].values; dist, i = cKDTree(P).query(P, k=9)
     near = rock.e.values[i[:, 1:]]; med = np.median(near, 1); mad = np.median(np.abs(near - med[:, None]), 1)
-    rock["bad"] = (np.abs(rock.e - med) > np.maximum(8, 5 * mad)) & (dist[:, 8] < 600)
+    rock["bad"] = (np.abs(rock.e - med) > np.maximum(8, 5 * mad)) & (dist[:, 8] < 600) & (rock.src != 2)
     print(f"{len(rock)} holes reach rock, {rock.bad.sum()} dropped; {len(soil)} stop in soil")
-    return rock, soil, d[(d.src == 0) & (d.depth >= 6)], area, z
+    return rock, soil, d[(d.src != 1) & (d.depth >= 6)], area, z
 
 
 # --- the surface ------------------------------------------------------------------------------------------------------
@@ -142,6 +183,10 @@ def krige(P, v, Q, k=20, reach=2500., nugget=5., sill=60., skip=0.):
 def model(rock, soil):
     """-> f(points): top of rock, and 2 fair, 1 rough, 0 too few holes"""
     from scipy.spatial import cKDTree
+    Pall, vall = rock[["jx", "jy"]].values, rock.e.values
+    own = rock.src == 2; size = rock[own].groupby("site").size(); own = own & rock.site.isin(size[size >= 3].index)
+    sites = cKDTree(Pall[own]) if own.any() else None        # sites with their own report: see the top of this file
+    rock = rock[rock.src != 2]                              # how sure the rest is, from the open records alone
     P, v, S = rock[["jx", "jy"]].values, rock.e.values, soil[["jx", "jy"]].values
     miss = np.abs(v - krige(P, v, P, skip=100)); T = cKDTree(P)
     past = cKDTree(S[soil.bottom.values < krige(P, v, S) - 5])           # soil holes well past where rock should be
@@ -151,7 +196,9 @@ def model(rock, soil):
         err = np.maximum(np.interp(near, [50, 150, 275, 425, 750, 2000], [2.2, 2.9, 3.8, 8.2, 14, 30]), local)
         n = (dist <= 500).sum(1); count = lambda t: np.array([len(q) for q in t.query_ball_point(Q, 150)])
         doubt = count(past); fair = (near <= 350) & (n >= 4) & (err <= 5) & ~((doubt >= 2) & (doubt > count(T)))
-        return krige(P, v, Q), np.where(fair, 2, np.where((near <= 500) & (n >= 2) & (err <= 10), 1, 0))
+        c = np.where(fair, 2, np.where((near <= 500) & (n >= 2) & (err <= 10), 1, 0))
+        if sites: away = sites.query(Q)[0]; c = np.maximum(c, np.where(away <= 150, 2, np.where(away <= 500, 1, 0)))
+        return krige(Pall, vall, Q), c
     return f
 
 
@@ -176,6 +223,10 @@ def build():
     from pyproj import Transformer
     from scipy.ndimage import gaussian_filter, uniform_filter
     from scipy.spatial import cKDTree
+    r = reports(); used = 0 if r is None else r.site.nunique()
+    if os.path.exists(f"{OUT}/grid.json"):
+        had = json.load(open(f"{OUT}/grid.json")).get("reports", 0)
+        if used < had: sys.exit(f"The map was built with {had} site reports and {B}/reports.csv has {used}. Get the full file first.")
     rock, soil, logs, area, z = load(); good = rock[~rock.bad]
     ll = Transformer.from_crs(26917, 4326, always_xy=True).transform; utm = Transformer.from_crs(4326, 26917, always_xy=True).transform
     xs, ys = X0 + C / 2 + np.arange(NX) * C, Y1 - C / 2 - np.arange(NY) * C
@@ -184,7 +235,10 @@ def build():
     top, cls, mask = top.reshape(NY, NX), cls.reshape(NY, NX), inside.reshape(NY, NX)
     def smooth(a, s):
         ok = np.isfinite(a); return np.where(ok, gaussian_filter(np.where(ok, a, 0), s) / np.maximum(gaussian_filter(ok * 1., s), 1e-9), np.nan)
-    top = smooth(top, 1.6); fair, any_ = uniform_filter((cls == 2) * 1., 5) > .5, uniform_filter((cls >= 1) * 1., 5) > .5
+    raw, top = top, smooth(top, 1.6); own = good[good.src == 2]
+    if len(own):                                             # don't smooth a site's own holes away: full weight to 100 m, none past 300 m
+        w = np.clip(1.5 - cKDTree(own[["X", "Y"]].values).query(Q)[0].reshape(NY, NX) / 200, 0, 1); top = np.where(w > 0, w * raw + (1 - w) * top, top)
+    fair, any_ = uniform_filter((cls == 2) * 1., 5) > .5, uniform_filter((cls >= 1) * 1., 5) > .5
     cls = np.where(mask & fair, 2, np.where(mask & any_, 1, 0))
     ground = np.nanmean(np.stack([z[i::5, j::5] for i in range(5) for j in range(5)]), 0)
     depth = np.maximum(smooth(ground, 1.2) - top, 0)        # for lines and bands: the ground evened out over about 100 m
@@ -236,15 +290,54 @@ def build():
     v[3, inside] = [min(np.sort(sd[l])[-2] * 2, 254) if len(l) > 1 else 255 for l in cKDTree(soil[["X", "Y"]].values).query_ball_point(at, 250)]
     nx, ny = 960, 690; i, j, ok = cells(WEST + (np.arange(nx) + .5) / nx * (EAST - WEST), NORTH - (np.arange(ny) + .5) / ny * (NORTH - SOUTH))
     pack = lambda a, t: base64.b64encode(gzip.compress(a.astype(t).tobytes(), 9, mtime=0)).decode(); in_ = ok & mask[i, j]; c = cls[i, j]
-    grid = {"west": WEST, "south": SOUTH, "east": EAST, "north": NORTH, "nx": nx, "ny": ny,
+    grid = {"west": WEST, "south": SOUTH, "east": EAST, "north": NORTH, "nx": nx, "ny": ny, "reports": used,
             "top": pack(np.where(in_ & (c > 0), np.round(np.nan_to_num(top[i, j]) * 10), 0), "<i2"), "cls": pack(np.where(in_, c, 0), "u1")}
     for name, a in zip(("logs", "till", "tilltop", "soil"), v): grid[name] = pack(np.where(in_, np.round(a.reshape(NY, NX)[i, j]), 255), "u1")
-    dump(grid, "grid.json")
-    dump([[round(a, 5), round(b, 5), round(float(r), 1), int(y) if y == y else 0] for a, b, r, y in zip(*ll(good.X.values, good.Y.values), good.rock, good.year)], "holes.json")
+    dump(grid, "grid.json"); public = good[good.src != 2]     # never a hole from a site's own report
+    dump([[round(a, 5), round(b, 5), round(float(r), 1), int(y) if y == y else 0] for a, b, r, y in zip(*ll(public.X.values, public.Y.values), public.rock, public.year)], "holes.json")
     for n in sorted(os.listdir(OUT)): print(f"{n}: {os.path.getsize(f'{OUT}/{n}') / 1e3:.0f} kB")
 
 
+# --- reports ----------------------------------------------------------------------------------------------------------
+def check():
+    r = reports()
+    if r is None: sys.exit(f"no {B}/reports.csv")
+    import shapely
+    rock, soil, _, area, z = load(False); f = model(rock[~rock.bad], soil); bad = 0
+    top, cls = f(r[["X", "Y"]].values)
+    for (_, h), t, c in zip(r.iterrows(), top, cls):
+        say = []
+        if not shapely.contains_xy(area, h.X, h.Y): say.append("outside Toronto: wrong place or crs?")
+        else:
+            now = z[int((Y1 - h.Y) / 10), int((h.X - X0) / 10)]; mates = r[(r.site == h.site) & (r.hole != h.hole)]
+            if abs(h.ground - now) > 3: say.append(f"ground {h.ground:.1f} in the report, {now:.1f} today: regraded, a local datum or the wrong place?")
+            if len(mates) and np.hypot(mates.X - h.X, mates.Y - h.Y).min() > 250: say.append("over 250 m from the site's other holes")
+            if h.rock > 0:
+                e = (h.ground if h.ground > 70 else now) - h.rock; peers = mates[mates.rock > 0]
+                old = f"map now says {now - t:.1f} ({('blank', 'rough', 'fair')[c]})"
+                off = len(peers) and abs(h.rock - peers.rock.median()) > 5
+                print(f"{h.site} {h.hole}: rock at {h.rock:.1f} m, {e:.1f} m above sea level; {old}" + ("  << over 5 m off the site's other holes" if off else "")); bad += bool(off)
+        if h.rock > h.depth or h.till > h.depth: say.append("rock or till is deeper than the hole")
+        for s in say: bad += 1; print(f"{h.site} {h.hole}  << {s}")
+    dup = r[r.duplicated(["site", "hole"])]
+    for _, h in dup.iterrows(): bad += 1; print(f"{h.site} {h.hole}  << listed twice")
+    n = r[(r.rock > 0) & (r.how != "inferred")].groupby("site").size()
+    for s in r.site.unique(): print(f"{s}: {(r.site == s).sum()} holes, {n.get(s, 0)} reach rock" + ("" if n.get(s, 0) >= 3 else ": too few to colour anything in"))
+    print(f"{bad} things to look at" if bad else "nothing looks wrong")
+
+
+def at(lat, lng):
+    from pyproj import Transformer
+    q = np.array([Transformer.from_crs(4326, 26917, always_xy=True).transform(lng, lat)])
+    for name, use in (("open records", False), ("with reports", True)):
+        if use and reports() is None: continue
+        rock, soil, _, _, z = load(use); good = rock[~rock.bad]; (top,), (c,) = model(good, soil)(q)
+        now = z[int((Y1 - q[0, 1]) / 10), int((q[0, 0] - X0) / 10)]; d = np.sort(np.hypot(*(good[["X", "Y"]].values - q).T))
+        print(f"{name}: {('blank on the map', 'rough', 'fair')[c]}, about {now - top:.0f} m to rock; nearest holes that reach it {d[0]:.0f}, {d[1]:.0f}, {d[2]:.0f} m away")
+
+
 if __name__ == "__main__":
-    todo = {"fetch": fetch, "build": build, "test": test}
+    todo = {"fetch": fetch, "build": build, "test": test, "check": check}
+    if len(sys.argv) == 4 and sys.argv[1] == "at": at(float(sys.argv[2]), float(sys.argv[3])); sys.exit()
     if len(sys.argv) != 2 or sys.argv[1] not in todo: sys.exit(__doc__)
     todo[sys.argv[1]]()
