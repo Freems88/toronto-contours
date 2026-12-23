@@ -120,7 +120,10 @@
   #shale-card th { text-align:left; font-weight:500; color:#6b5a4a; }
   #shale-card td, #shale-card th { padding:3px 6px 3px 0; border-top:1px solid #e7e1d7; }
   #shale-close { position:absolute; right:6px; top:6px; width:40px; height:40px; font-size:21px; line-height:1; }
-  #sh-far { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-1px; background:#d5d0d8; border:1px solid #a79db0; }
+  #sh-key { display:grid; grid-template-columns:20px 1fr; gap:3px 7px; margin-top:5px; align-items:center; }
+  #sh-key i { height:13px; border:1px solid #b9ad9d; border-radius:2px; }
+  #sh-key .none { background:repeating-linear-gradient(135deg,#8d8071 0 1.5px,transparent 1.5px 5px); }
+  #sh-key .known { background:#91b6d4; border-color:#6b8fb0; }
   @media (max-width:700px) { #shale-card { left:0; right:0; bottom:0; width:auto; max-height:44vh; border-radius:12px 12px 0 0; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
     body.shale-open #readout, body.shale-open #sh-legend, body.shale-open #hint { display:none; } }
   @media (min-width:701px) and (max-height:700px) { #shale-card { right:56px; max-height:calc(100vh - 60px); } }
@@ -307,7 +310,8 @@
     </div>
     <div class="lg-title">Depth from today's ground to shale, in metres</div>
     <div id="sh-bands"><span style="border-color:#dae8f0">0</span><span style="border-color:#b6d1e4">5</span><span style="border-color:#91b6d4">10</span><span style="border-color:#7799b8">20</span><span style="border-color:#6b809c">30+</span></div>
-    <div><span id="sh-what"></span> Paler, dashed: rougher. <i id="sh-far"></i>Mauve: probably over 20 m, from a regional map. No colour: not enough to go on.</div>
+    <div><span id="sh-what"></span> Paler, dashed: rougher.</div>
+    <div id="sh-key"><i class="known"></i><span>Blue: depth from nearby boreholes</span><i></i><span>No colour: probably over 20 m down</span><i class="none"></i><span>Hatched: not enough to go on</span></div>
   </div>
   <div id="hint" aria-hidden="true">Hover or tap to read the nearest contour, a bike route's grade or a buried creek. Zoom in for 1 m lines.</div>
 </section>
@@ -527,7 +531,7 @@ document.getElementById("rivers").addEventListener("change", e => { setRivers(e.
 // ---- Depth to shale --------------------------------------------------------
 // Made by shale.py from Ontario's open borehole records. Lines are either depth
 // below today's ground ("d", every 5 m) or the height of the shale ("e").
-const SHALE_LAYERS = ["shale-tint", "shale-rough", "shale-fair", "shale-label"];
+const SHALE_LAYERS = ["shale-none", "shale-tint", "shale-far", "shale-rough", "shale-fair", "shale-label"];
 let shaleMode = "d", shaleData = null, shaleSeq = 0;
 const shaleOn = () => document.getElementById("shale").checked && !!map.getLayer("shale-fair");
 const getJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
@@ -542,6 +546,21 @@ function loadShale() {
     return { g, holes };
   }).catch(e => { shaleData = null; throw e; });
 }
+// Words over the uncoloured areas, where a regional map says shale is probably over 20 m down.
+// More spots than fit: the map drops the ones that would crowd, so some show at every zoom.
+function farSpots(g) {
+  const features = [], far = (i, j) => [[0, 0], [-7, 0], [7, 0], [0, -9], [0, 9]].every(([a, b]) => g.deep[(i + a) * g.nx + j + b]);
+  for (const [step, rank] of [[36, 0], [12, 1]])
+    for (let i = step; i < g.ny - step; i += step) for (let j = step; j < g.nx - step; j += step)
+      if (far(i, j)) features.push({ type: "Feature", properties: { rank }, geometry: { type: "Point", coordinates: [g.west + (j + 0.5) / g.nx * (g.east - g.west), g.north - (i + 0.5) / g.ny * (g.north - g.south)] } });
+  return { type: "FeatureCollection", features };
+}
+function hatch() {                                        // 8 px diagonal lines, drawn at twice the size for sharp screens
+  const c = document.createElement("canvas"); c.width = c.height = 16; const x = c.getContext("2d");
+  x.strokeStyle = "rgba(110,98,84,0.55)"; x.lineWidth = 2; x.beginPath();
+  for (const k of [-16, 0, 16]) { x.moveTo(k - 2, 18); x.lineTo(k + 18, -2); }
+  x.stroke(); return x.getImageData(0, 0, 16, 16);
+}
 async function setShale(on, mode = shaleMode) {
   shaleMode = mode;
   const seq = ++shaleSeq;
@@ -555,6 +574,9 @@ async function setShale(on, mode = shaleMode) {
       const W = [g.west, g.north], E = [g.east, g.south], sw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 11, a, 14, b, 17, c];
       map.addSource("shale", { type: "geojson", data: lines });
       map.addSource("shale-tint", { type: "image", url: SHALE + "tint.png", coordinates: [W, [E[0], W[1]], E, [W[0], E[1]]] });
+      if (!map.hasImage("shale-hatch")) map.addImage("shale-hatch", hatch(), { pixelRatio: 2 });
+      map.addLayer({ id: "shale-none", type: "fill", source: "shale", filter: ["==", ["get", "m"], "u"], paint: { "fill-pattern": "shale-hatch" } }, "c-hi");
+      map.addSource("shale-far", { type: "geojson", data: farSpots(g) });
       map.addLayer({ id: "shale-tint", type: "raster", source: "shale-tint", paint: { "raster-opacity": 0.75, "raster-fade-duration": 0 } }, map.getLayer("hillshade") ? "hillshade" : "c1");
       map.addLayer({ id: "shale-rough", type: "line", source: "shale", layout: { "line-join": "round" },
         paint: { "line-color": "#0e3463", "line-width": sw(1, 1.7, 3), "line-dasharray": [2.5, 1.8], "line-opacity": 0.8 } }, "c-hi");
@@ -563,6 +585,9 @@ async function setShale(on, mode = shaleMode) {
       map.addLayer({ id: "shale-label", type: "symbol", source: "shale", minzoom: 11.5,
         layout: { "symbol-placement": "line", "symbol-spacing": 260, "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 17, 14.5], "text-max-angle": 35, "text-padding": 3 },
         paint: { "text-color": "#0e3463", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 2 } });
+      map.addLayer({ id: "shale-far", type: "symbol", source: "shale-far",
+        layout: { "text-field": "shale probably\nover 20 m down", "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 15, 14], "text-padding": 45, "symbol-sort-key": ["get", "rank"] },
+        paint: { "text-color": "#2f4d6f", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 2 } });
     }
   }
   if (seq !== shaleSeq || !map.getLayer("shale-fair")) return;
@@ -1100,7 +1125,7 @@ const pbGo = document.getElementById("pb-go");
 const PAPERS = { letter: [8.5, 11, "Letter"], a4: [8.27, 11.69, "A4"], tabloid: [11, 17, "11x17"], a3: [11.69, 16.54, "A3"], super: [13, 19, "13x19"] };
 const pbPaper = document.getElementById("pb-paper"), pbCW = document.getElementById("pb-cw"), pbCH = document.getElementById("pb-ch");
 let unit = "in";
-const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain", "shale", "shale-tint"]);
+const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain", "shale", "shale-tint", "shale-far"]);
 let paper = "letter", landscape = innerWidth > innerHeight, printing = false, lastURL = null;
 
 function glLimit() {

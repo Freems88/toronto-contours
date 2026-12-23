@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Depth to shale in Toronto, from Ontario's open borehole records. Makes the map's shale layer:
 
-  site/data/shale/contours.json   lines every 5 m: m 'd' depth below grade, m 'e' height above sea level; k 2 fair, 1 rough
+  site/data/shale/contours.json   lines every 5 m: m 'd' depth below grade, m 'e' height above sea level; k 2 fair, 1 rough;
+                                  and areas, m 'u', where there isn't enough to go on
   site/data/shale/tint.png        the depth bands as a picture (web mercator, bounds in grid.json)
   site/data/shale/grid.json       what the card reads: top of shale, how sure, till, how deep the holes go
   site/data/shale/holes.json      the holes that reach rock: [lng, lat, depth m, year or 0]
@@ -56,7 +57,6 @@ X0, Y1, NX, NY, C = 608000, 4858000, 900, 660, 50          # the grid, UTM 17N, 
 ROCK_WORDS = ["bedrock", "shale", "limestone", "sandstone", "dolomite", "rock"]
 ROCK_CODES = {str(c) for c in [*range(15, 23), 26, 36, 38, 41, 42, 45, 46, 47]}      # MAT1 in the well records
 BANDS, COLOURS = [5, 10, 20, 30], [(199, 223, 240), (139, 186, 222), (77, 142, 196), (33, 94, 153), (14, 52, 99)]
-FAR = (108, 92, 128, 70)                                   # the "over 20 m" tint
 WEST, SOUTH, EAST, NORTH = -79.66, 43.56, -79.08, 43.87    # the picture and the card's grid
 
 
@@ -325,8 +325,14 @@ def build():
                         c = shapely.LineString(chaikin(np.array(s.coords))).simplify(1)
                         feats.append({"type": "Feature", "properties": {"m": kind, "v": level, "k": k, "t": int(level % 10 == 0)},
                                       "geometry": {"type": "LineString", "coordinates": [[round(a, 5), round(b, 5)] for a, b in zip(*ll(*np.array(c.coords).T))]}})
+    # Where the map can say nothing, as areas for the page to hatch; "over 20 m" gets no colour, only words on the map
+    for ring, at in zip(*contourpy.contour_generator(xs, ys, (mask & (cls == 0) & ~np.isfinite(far)) * 1., fill_type="OuterOffset").filled(.5, 2)):
+        rings = [ring[a:b] for a, b in zip(at[:-1], at[1:])]; area = shapely.Polygon(rings[0], rings[1:]).buffer(0).simplify(12)
+        for a in getattr(area, "geoms", [area]):
+            if a.area > 40000: feats.append({"type": "Feature", "properties": {"m": "u"}, "geometry": {"type": "Polygon", "coordinates":
+                [[[round(x, 5), round(y, 5)] for x, y in zip(*ll(*np.array(q.coords).T))] for q in (a.exterior, *a.interiors)]}})
     os.makedirs(OUT, exist_ok=True); dump = lambda o, n: json.dump(o, open(f"{OUT}/{n}", "w"), separators=(",", ":"))
-    dump({"type": "FeatureCollection", "features": feats}, "contours.json"); print(len(feats), "lines")
+    dump({"type": "FeatureCollection", "features": feats}, "contours.json"); print(len(feats), "lines and areas")
 
     def cells(lng, lat):
         x, y = utm(*np.meshgrid(lng, lat)); j, i = ((x - X0) // C).astype(int), ((Y1 - y) // C).astype(int)
@@ -334,8 +340,7 @@ def build():
     my = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)); w = 1500; h = round(w * (my(NORTH) - my(SOUTH)) / math.radians(EAST - WEST))
     i, j, ok = cells(WEST + (np.arange(w) + .5) / w * (EAST - WEST), np.degrees(2 * np.arctan(np.exp(my(NORTH) - (np.arange(h) + .5) / h * (my(NORTH) - my(SOUTH)))) - np.pi / 2))
     c = np.where(ok, cls[i, j], 0); im = np.zeros((h, w, 4), "u1"); im[..., :3] = np.array(COLOURS)[np.digitize(np.nan_to_num(depth[i, j]), BANDS)]
-    im[..., 3] = np.choose(c, [0, 95, 190]); im[ok & np.isfinite(far[i, j])] = FAR
-    Image.fromarray(im).save(f"{OUT}/tint.png", optimize=True)
+    im[..., 3] = np.choose(c, [0, 95, 190]); Image.fromarray(im).save(f"{OUT}/tint.png", optimize=True)
 
     # What the card reads: till in the old logs, and how deep the holes that stop in soil go
     tl = logs.till.values; v = np.full((4, NX * NY), 255.); tree = cKDTree(logs[["X", "Y"]].values); at = Q[inside]; rows = []
