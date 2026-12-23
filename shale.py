@@ -158,6 +158,8 @@ def load(use_reports=True):
     P = rock[["jx", "jy"]].values; dist, i = cKDTree(P).query(P, k=9)
     near = rock.e.values[i[:, 1:]]; med = np.median(near, 1); mad = np.median(np.abs(near - med[:, None]), 1)
     rock["bad"] = (np.abs(rock.e - med) > np.maximum(8, 5 * mad)) & (dist[:, 8] < 600) & (rock.src != 2)
+    for _, h in rock[rock.src == 2].groupby("site"):        # a site's own report outranks an open record that is far off it
+        if len(h) >= 3: rock["bad"] |= (rock.src != 2) & (np.hypot(rock.X - h.X.mean(), rock.Y - h.Y.mean()) < 500) & ((rock.e - h.e.median()).abs() > 10)
     print(f"{len(rock)} holes reach rock, {rock.bad.sum()} dropped; {len(soil)} stop in soil")
     return rock, soil, d[(d.src != 1) & (d.depth >= 6)], area, z
 
