@@ -120,6 +120,7 @@
   #shale-card th { text-align:left; font-weight:500; color:#6b5a4a; }
   #shale-card td, #shale-card th { padding:3px 6px 3px 0; border-top:1px solid #e7e1d7; }
   #shale-close { position:absolute; right:6px; top:6px; width:40px; height:40px; font-size:21px; line-height:1; }
+  #sh-far { display:inline-block; width:12px; height:12px; margin-right:4px; vertical-align:-1px; background:#d5d0d8; border:1px solid #a79db0; }
   @media (max-width:700px) { #shale-card { left:0; right:0; bottom:0; width:auto; max-height:44vh; border-radius:12px 12px 0 0; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
     body.shale-open #readout, body.shale-open #sh-legend, body.shale-open #hint { display:none; } }
   @media (min-width:701px) and (max-height:700px) { #shale-card { right:56px; max-height:calc(100vh - 60px); } }
@@ -306,7 +307,7 @@
     </div>
     <div class="lg-title">Depth from today's ground to shale, in metres</div>
     <div id="sh-bands"><span style="border-color:#dae8f0">0</span><span style="border-color:#b6d1e4">5</span><span style="border-color:#91b6d4">10</span><span style="border-color:#7799b8">20</span><span style="border-color:#6b809c">30+</span></div>
-    <div><span id="sh-what"></span> Paler, dashed: rougher. No colour: too few boreholes.</div>
+    <div><span id="sh-what"></span> Paler, dashed: rougher. <i id="sh-far"></i>Mauve: probably over 20 m, from a regional map. No colour: not enough to go on.</div>
   </div>
   <div id="hint" aria-hidden="true">Hover or tap to read the nearest contour, a bike route's grade or a buried creek. Zoom in for 1 m lines.</div>
 </section>
@@ -364,7 +365,7 @@ const map = new maplibregl.Map({
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
     '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a> · ' +
     'Shale: <a href="https://data.ontario.ca/dataset/borehole">Ontario boreholes</a> and <a href="https://data.ontario.ca/dataset/well-records">well records</a>, ' +
-    '<a href="https://www.ontario.ca/page/open-government-licence-ontario">OGL–Ontario</a>' },
+    '<a href="https://www.ontario.ca/page/open-government-licence-ontario">OGL–Ontario</a>, and <a href="https://open.canada.ca/data/dataset/d9d3a8c5-b9a8-f90b-9a3c-a8f4d4027b95">NRCan 3D model</a>, OGL–Canada' },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 const geolocate = new maplibregl.GeolocateControl({ trackUserLocation: false });
@@ -536,7 +537,7 @@ async function unpack(s) {
 }
 function loadShale() {
   return shaleData ||= Promise.all([getJSON(SHALE + "grid.json"), getJSON(SHALE + "holes.json")]).then(async ([g, holes]) => {
-    for (const k of ["cls", "logs", "till", "tilltop", "soil"]) g[k] = await unpack(g[k]);
+    for (const k of ["cls", "logs", "till", "tilltop", "soil", "deep"]) g[k] = await unpack(g[k]);
     g.top = new Int16Array((await unpack(g.top)).buffer);
     return { g, holes };
   }).catch(e => { shaleData = null; throw e; });
@@ -600,10 +601,13 @@ async function shaleAt(ll, name = "Here", mark = true) {
   else if (c) {
     head = d < 1.5 ? "Shale at or near the surface" : `About ${Math.round(d)} m to shale`;
     sure = c === 2 ? `Fair: in testing, 8 in 10 estimates like this were within about ${near[0]?.[0] < 200 ? 2 : 3} m.` : "Rough: in testing, 8 in 10 estimates like this were within about 6 m.";
+  } else if (g.deep[i]) {
+    head = "Probably over 20 m to shale"; sure = "From a regional federal map, as too few holes nearby reach shale. In testing this was right 85% of the time.";
   } else { head = "Too few boreholes"; sure = "Not enough holes nearby reach shale to give a depth."; }
   add(head, "big"); if (sure) add(sure);
   if (inside) {
     add(`Ground ${z.toFixed(1)} m above sea level` + (c ? `, top of shale about ${Math.round(top)} m.` : "."), "soft");
+    if (!c && g.deep[i]) add(`That map puts it near ${g.deep[i]} m, give or take about 13 m.`, "soft");
     if (!c && g.soil[i] !== 255 && g.soil[i] >= 12) add(`Holes within 250 m go down ${Math.round(g.soil[i] / 2)} m without logging shale.`);
     const n = g.logs[i], t = g.till[i], tt = g.tilltop[i];
     if (n !== 255 && n >= 5) add(`Till: in ${t}% of the ${n === 254 ? "254 or more" : n} detailed borehole logs within 250 m` + (tt !== 255 && t >= 20 ? `, usually from ${(tt / 4).toFixed(1)} m down.` : "."), "soft");
@@ -1160,7 +1164,7 @@ function credits(streets) {
   const c = ["Contours: NRCan HRDEM, 2023 lidar, Open Government Licence – Canada"];
   if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto");
   if (on("rivers")) c.push("Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0");
-  if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; a guide only`);
+  if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; NRCan Southern Ontario 3D model, Open Government Licence – Canada; a guide only`);
   if (streets && Object.values(map.getStyle().sources).some(s => s.type === "vector" && !String(s.url || "").startsWith("pmtiles:")))
     c.push("Streets: © OpenMapTiles © OpenStreetMap contributors");
   return ["Toronto contours, every metre · freems88.github.io/toronto-contours", c.join(" · ")];

@@ -6,15 +6,17 @@
   site/data/shale/grid.json       what the card reads: top of shale, how sure, till, how deep the holes go
   site/data/shale/holes.json      the holes that reach rock: [lng, lat, depth m, year or 0]
 
-  python shale.py fetch           about 460 MB: both databases and the ground (needs mdbtools for mdb-export)
+  python shale.py fetch           about 730 MB: both databases, the ground and the federal bedrock surface
+                                  (needs mdbtools for mdb-export)
   python shale.py build           about 3 minutes
   python shale.py test            hides whole 500 m blocks of holes and predicts them from the rest
   python shale.py check           reads build/shale/reports.csv and says what looks wrong in it
   python shale.py at LAT LNG      what the map says at a point, with and without the reports
 
 Sources (Open Government Licence - Ontario): the Ontario Borehole Database (1875-2012, mostly 1955-1971) and the
-province's well records. Ground: NRCan HRDEM (Open Government Licence - Canada). Needs numpy, scipy, pandas, shapely,
-pyproj, contourpy, pillow, rasterio (environment.yml).
+province's well records. Open Government Licence - Canada: the ground (NRCan HRDEM) and the bedrock surface of NRCan's
+Southern Ontario Surficial 3D Model (2024). Needs numpy, scipy, pandas, shapely, pyproj, contourpy, pillow, rasterio
+and inflate64 (environment.yml).
 
 How it works. The top of rock in a hole is the ground when it was drilled less the depth logged; where the old ground
 height is missing or more than 15 m off today's, today's is used. A hole 8 m or more off its neighbours, where those
@@ -34,7 +36,11 @@ Boreholes read from sites' own geotechnical reports are optional: build/shale/re
 That file stays out of this public repository, and so do its holes: the surface uses them, holes.json never lists them.
 A site with 3 or more holes that reach rock counts as fair within 150 m and rough within 500 m, whatever else is near.
 Tested on 233 clusters of recent wells standing in for such sites: at 60 to 150 m, 8 in 10 other holes were within 2.3 m
-of the site's own level; at 350 to 500 m, 4.8 m. Fewer holes than that move the depth but colour nothing in."""
+of the site's own level; at 350 to 500 m, 4.8 m. Fewer holes than that move the depth but colour nothing in.
+
+Where the holes are too few, the federal surface can still say that shale is probably too deep to matter to a basement:
+"over 20 m", where it puts shale over 25 m down and no hole within 300 m found rock above 20 m. It is a regional model
+with triangles about 300 m across, too coarse for contours here. See test() for how often that holds."""
 import base64, gzip, json, math, os, subprocess, sys, urllib.request, zipfile
 import numpy as np
 
@@ -42,11 +48,15 @@ B, OUT = "build/shale", "site/data/shale"
 URLS = {"boreholes.zip": "https://files.ontario.ca/opendata/ontario_borehole_database.zip",
         "wells.zip": "https://files.ontario.ca/moe_mapping/downloads/2Water/Well_Records/WWIS2_2026a.zip"}
 TABLES = {"boreholes.zip": ["BOREHOLE_GEOCOLUMN", "BOREHOLE_GEOLOGY_STRATUM"], "wells.zip": ["tblBore_Hole", "tblFormation"]}
+FEDERAL = ("https://ftp.maps.canada.ca/pub/nrcan_rncan/Topography_Topographie/Southern_Ontario_3D_Suficial_Model/"
+           "Ontario_Surficial_Model.DXF.zip", 1455144310)      # the bedrock layer is the last file in it, from this byte on
+DEEP, MARGIN = 20, 5                                       # metres: see the end of the notes above
 DTM = "/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/8_2-mosaic-1m-dtm.tif"
 X0, Y1, NX, NY, C = 608000, 4858000, 900, 660, 50          # the grid, UTM 17N, 50 m cells
 ROCK_WORDS = ["bedrock", "shale", "limestone", "sandstone", "dolomite", "rock"]
 ROCK_CODES = {str(c) for c in [*range(15, 23), 26, 36, 38, 41, 42, 45, 46, 47]}      # MAT1 in the well records
 BANDS, COLOURS = [5, 10, 20, 30], [(199, 223, 240), (139, 186, 222), (77, 142, 196), (33, 94, 153), (14, 52, 99)]
+FAR = (108, 92, 128, 70)                                   # the "over 20 m" tint
 WEST, SOUTH, EAST, NORTH = -79.66, 43.56, -79.08, 43.87    # the picture and the card's grid
 
 
@@ -77,6 +87,42 @@ def fetch():
         reproject(np.where(a < -1000, np.nan, a), z, src_transform=d.window_transform(w), src_crs=d.crs, src_nodata=np.nan,
                   dst_transform=from_origin(X0, Y1, 10, 10), dst_crs="EPSG:26917", dst_nodata=np.nan, resampling=Resampling.bilinear)
     np.save(f"{B}/ground10.npy", z)
+    np.save(f"{B}/federal.npy", bedrock())
+
+
+def bedrock():
+    """The federal model's top of bedrock at the middle of each grid cell, m above sea level (nan outside it)."""
+    import re, inflate64                                     # the zip uses Deflate64, which zipfile can't read
+    n = rb"\s+(-?[\d.eE+-]+)\s+"; point = lambda i: b"%d" % (10 + i) + n + b"%d" % (20 + i) + n + b"%d" % (30 + i) + n
+    face = re.compile(rb"3DFACE\s+8\s+\S+\s+" + point(0) + point(1) + point(2)); url, start = FEDERAL; found, rest = [], b""
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": f"bytes={start}-"})) as f:
+        head = f.read(30)
+        if f.status != 206 or head[:4] != b"PK\3\4": sys.exit("The federal model's zip has changed: find where its Bedrock file starts and update FEDERAL.")
+        f.read(int.from_bytes(head[26:28], "little") + int.from_bytes(head[28:30], "little")); d = inflate64.Inflater()
+        while not d.eof and (chunk := f.read(1 << 21)):
+            text = rest + d.inflate(chunk); at = max(text.rfind(b"3DFACE"), 0); rest = text[at:]
+            v = np.array(face.findall(text[:at]), dtype=float).reshape(-1, 3, 3)
+            found.append(v[(v[..., 0].max(1) > X0) & (v[..., 0].min(1) < X0 + NX * C) & (v[..., 1].max(1) > Y1 - NY * C) & (v[..., 1].min(1) < Y1)])
+    out = np.full((NY, NX), np.nan)
+    for (ax, ay, az), (bx, by, bz), (cx, cy, cz) in np.concatenate(found):        # the layer is a solid: its top is the highest face
+        area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        if abs(area) < 1e-3: continue
+        j = np.arange(max(int((min(ax, bx, cx) - X0) / C), 0), min(int((max(ax, bx, cx) - X0) / C) + 1, NX))
+        i = np.arange(max(int((Y1 - max(ay, by, cy)) / C), 0), min(int((Y1 - min(ay, by, cy)) / C) + 1, NY))
+        x, y = np.meshgrid(X0 + C / 2 + j * C, Y1 - C / 2 - i * C)
+        u, w = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area, ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area
+        block = out[np.ix_(i, j)]; on = (u > -1e-6) & (w > -1e-6) & (u + w < 1 + 1e-6)
+        out[np.ix_(i, j)] = np.where(on, np.fmax(block, az + u * (bz - az) + w * (cz - az)), block)
+    return out
+
+
+def deep(rock, Q, now):
+    """How far down the federal surface puts shale at each point, where that reads as "over 20 m"; nan elsewhere."""
+    from scipy.ndimage import map_coordinates
+    from scipy.spatial import cKDTree
+    t = map_coordinates(np.load(f"{B}/federal.npy"), [(Y1 - Q[:, 1]) / C - .5, (Q[:, 0] - X0) / C - .5], order=1, mode="nearest")
+    d = now - t; high = rock[rock.now - rock.e < DEEP]
+    return np.where((d > DEEP + MARGIN) & (cKDTree(high[["X", "Y"]].values).query(Q)[0] > 300), d, np.nan)
 
 
 # --- the holes --------------------------------------------------------------------------------------------------------
@@ -207,15 +253,18 @@ def model(rock, soil):
 def test():
     import pandas as pd
     rock, soil, *_ = load()
-    block = pd.factorize((rock.X // 500).astype(int) * 100003 + (rock.Y // 500).astype(int))[0]; miss, cls = [], []
+    block = pd.factorize((rock.X // 500).astype(int) * 100003 + (rock.Y // 500).astype(int))[0]; miss, cls, far = [], [], []
     for seed in range(1, 6):                                 # five different splits: one alone moves "rough" by a metre or so
         fold = np.random.default_rng(seed).permutation(block.max() + 1)[block] % 8
         for k in range(8):
             h = fold == k; s, c = model(rock[~h & ~rock.bad], soil)(rock[h][["jx", "jy"]].values)
-            miss.append(np.abs(rock.e.values[h] - s)); cls.append(c)
+            miss.append(np.abs(rock.e.values[h] - s)); cls.append(c); now = rock.now.values[h]
+            says = (c == 0) & np.isfinite(deep(rock[~h & ~rock.bad], rock[h][["X", "Y"]].values, now)) & ~rock.bad.values[h]; far.append((now - rock.e.values[h])[says])
+    far = np.concatenate(far)
     miss, cls = np.concatenate(miss), np.concatenate(cls)
     for c, name in ((2, "fair"), (1, "rough"), (0, "blank")):
         m = miss[cls == c]; print(f"{name}: {len(m) // 5} holes, half within {np.median(m):.1f} m, 8 in 10 within {np.quantile(m, .8):.1f} m")
+    print(f"over {DEEP} m: {len(far) // 5} holes, {100 * (far > DEEP).mean():.0f}% were, {100 * (far > DEEP - 3).mean():.0f}% over {DEEP - 3} m")
 
 
 # --- build ------------------------------------------------------------------------------------------------------------
@@ -244,6 +293,9 @@ def build():
     cls = np.where(mask & fair, 2, np.where(mask & any_, 1, 0))
     ground = np.nanmean(np.stack([z[i::5, j::5] for i in range(5) for j in range(5)]), 0)
     depth = np.maximum(smooth(ground, 1.2) - top, 0)        # for lines and bands: the ground evened out over about 100 m
+    far = np.full((NY, NX), np.nan); far[inside.reshape(NY, NX)] = deep(good, Q[inside], ground.reshape(-1)[inside])
+    far = np.where(mask & (cls == 0) & (uniform_filter(np.isfinite(far) * 1., 5) > .5), smooth(far, 1.6), np.nan)      # only where the map is blank
+    print(f"over {DEEP} m: {100 * np.isfinite(far[mask]).mean():.0f}%")
     share = lambda c: 100 * (cls[mask] == c).mean(); print(f"fair {share(2):.0f}% of the city, rough {share(1):.0f}%")
 
     feats = []
@@ -282,7 +334,8 @@ def build():
     my = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)); w = 1500; h = round(w * (my(NORTH) - my(SOUTH)) / math.radians(EAST - WEST))
     i, j, ok = cells(WEST + (np.arange(w) + .5) / w * (EAST - WEST), np.degrees(2 * np.arctan(np.exp(my(NORTH) - (np.arange(h) + .5) / h * (my(NORTH) - my(SOUTH)))) - np.pi / 2))
     c = np.where(ok, cls[i, j], 0); im = np.zeros((h, w, 4), "u1"); im[..., :3] = np.array(COLOURS)[np.digitize(np.nan_to_num(depth[i, j]), BANDS)]
-    im[..., 3] = np.choose(c, [0, 95, 190]); Image.fromarray(im).save(f"{OUT}/tint.png", optimize=True)
+    im[..., 3] = np.choose(c, [0, 95, 190]); im[ok & np.isfinite(far[i, j])] = FAR
+    Image.fromarray(im).save(f"{OUT}/tint.png", optimize=True)
 
     # What the card reads: till in the old logs, and how deep the holes that stop in soil go
     tl = logs.till.values; v = np.full((4, NX * NY), 255.); tree = cKDTree(logs[["X", "Y"]].values); at = Q[inside]; rows = []
@@ -294,6 +347,7 @@ def build():
     pack = lambda a, t: base64.b64encode(gzip.compress(a.astype(t).tobytes(), 9, mtime=0)).decode(); in_ = ok & mask[i, j]; c = cls[i, j]
     grid = {"west": WEST, "south": SOUTH, "east": EAST, "north": NORTH, "nx": nx, "ny": ny, "reports": used,
             "top": pack(np.where(in_ & (c > 0), np.round(np.nan_to_num(top[i, j]) * 10), 0), "<i2"), "cls": pack(np.where(in_, c, 0), "u1")}
+    grid["deep"] = pack(np.where(in_, np.round(np.nan_to_num(far[i, j])).clip(0, 254), 0), "u1")     # the federal depth; 0 where the map doesn't use it
     for name, a in zip(("logs", "till", "tilltop", "soil"), v): grid[name] = pack(np.where(in_, np.round(a.reshape(NY, NX)[i, j]), 255), "u1")
     dump(grid, "grid.json"); public = good[good.src != 2]     # never a hole from a site's own report
     dump([[round(a, 5), round(b, 5), round(float(r), 1), int(y) if y == y else 0] for a, b, r, y in zip(*ll(public.X.values, public.Y.values), public.rock, public.year)], "holes.json")

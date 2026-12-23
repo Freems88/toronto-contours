@@ -88,7 +88,10 @@ likely depth there, how sure it is and the nearest boreholes that found rock. `m
 - About 6,100 holes that reach rock carry the surface. Another 52,000 stop in soil.
 - **Tested** by hiding whole 500 m blocks of holes: in "fair" areas (solid lines, 13% of the city) 8 in 10 estimates are
   within 2.2 m, a bit over 3 m when the nearest hole is over 250 m away. In "rough" areas (dashed, 11%) it's about 6 m.
-  Everywhere else is left blank.
+- Where the holes are too few, a mauve tint marks "probably over 20 m" (63% of the city), from the bedrock surface of NRCan's
+  regional [Southern Ontario Surficial 3D Model](https://open.canada.ca/data/dataset/d9d3a8c5-b9a8-f90b-9a3c-a8f4d4027b95)
+  (OGL–Canada). In the same test it was right 85% of the time, though that model probably shares some of these boreholes. It
+  is too coarse for contours: 8 in 10 of its depths are within 13 m there. The rest is left blank.
 - Boreholes from sites' own geotechnical reports can be added (`python shale.py check`, then `build`). They live in a private
   file, `build/shale/reports.csv`: the surface uses them, but nothing in this repository or on the map lists them. The top
   of `shale.py` has the columns and how far one site's holes are trusted. Within 500 m of a site with three or more

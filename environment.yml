@@ -18,3 +18,4 @@ dependencies:
   - pandas
   - contourpy
   - pillow
+  - inflate64
