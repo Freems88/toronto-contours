@@ -104,6 +104,25 @@
   .search-box li small { color:#6b5a4a; margin-left:6px; }
   .search-box li[aria-selected="true"], .search-box li:hover { background:#f4ece2; }
   .search-box li.none { cursor:default; color:#6b5a4a; background:none; }
+  .sw-shale { background-image:linear-gradient(90deg,#c7dff0 0 25%,#8bbade 25% 50%,#4d8ec4 50% 75%,#215e99 75%); }
+  #sh-seg { margin:2px 0 6px; }
+  #sh-seg button { padding:6px 11px; min-height:36px; font-size:13px; }
+  #sh-bands { display:flex; margin:2px 0 4px; }
+  #sh-bands span { flex:1; padding-top:2px; border-top:9px solid; }
+  /* The depth-to-shale card: bottom right on wide screens, a sheet along the bottom on phones. */
+  #shale-card { position:absolute; z-index:3; right:max(10px, env(safe-area-inset-right)); bottom:64px; width:clamp(280px, calc(100vw - 490px), 350px); max-height:calc(100vh - 220px); min-height:190px; overflow:auto;
+                background:rgba(255,255,255,.96); border-radius:12px; box-shadow:0 1px 6px rgba(0,0,0,.18); padding:12px 14px; box-sizing:border-box; font-size:14px; }
+  #shale-card h2 { font-size:14px; margin:0 40px 2px 0; font-weight:600; }
+  #shale-card .big { font-size:27px; line-height:1.15; font-weight:650; color:#0e3463; margin:0 0 4px; }
+  #shale-card p { margin:4px 0; }
+  #shale-card .soft { color:#6b5a4a; font-size:13px; }
+  #shale-card table { width:100%; border-collapse:collapse; font-size:13px; margin:6px 0; }
+  #shale-card th { text-align:left; font-weight:500; color:#6b5a4a; }
+  #shale-card td, #shale-card th { padding:3px 6px 3px 0; border-top:1px solid #e7e1d7; }
+  #shale-close { position:absolute; right:6px; top:6px; width:40px; height:40px; font-size:21px; line-height:1; }
+  @media (max-width:700px) { #shale-card { left:0; right:0; bottom:0; width:auto; max-height:44vh; border-radius:12px 12px 0 0; padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+    body.shale-open #readout, body.shale-open #sh-legend, body.shale-open #hint { display:none; } }
+  @media (min-width:701px) and (max-height:700px) { #shale-card { right:56px; max-height:calc(100vh - 60px); } }
   .pin { width:16px; height:16px; border-radius:50%; background:var(--accent); border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.4); }
   /* Crosshair: shown while the map has keyboard focus; the readout describes this spot. */
   #crosshair { position:fixed; z-index:1; left:50%; top:50%; width:28px; height:28px; margin:-14px 0 0 -14px; pointer-events:none; display:none; }
@@ -260,6 +279,7 @@
       </div>
     </div>
     <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers" aria-hidden="true"></span><span class="txt">Buried creeks<small>Lost rivers and the 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
+    <label class="layer-row" id="shale-wrap" hidden><span class="sw sw-shale" aria-hidden="true"></span><span class="txt">Depth to shale<small>From open borehole records; tap for a depth</small></span><input type="checkbox" role="switch" id="shale"></label>
   </div>
   <div id="legend" hidden aria-label="Bike route steepness legend">
     <div class="lg-title">Average grade of each ~50 m of the City cycling network</div>
@@ -279,10 +299,20 @@
       <span><i class="dot"></i>1882 shoreline</span>
     </div>
   </div>
+  <div id="sh-legend" class="legend" hidden aria-label="Depth to shale legend">
+    <div class="seg" id="sh-seg" role="group" aria-label="What the shale lines show">
+      <button type="button" data-shm="d" aria-pressed="true">Below grade</button>
+      <button type="button" data-shm="e" aria-pressed="false">Above sea level</button>
+    </div>
+    <div class="lg-title">Depth from today's ground to shale, in metres</div>
+    <div id="sh-bands"><span style="border-color:#dae8f0">0</span><span style="border-color:#b6d1e4">5</span><span style="border-color:#91b6d4">10</span><span style="border-color:#7799b8">20</span><span style="border-color:#6b809c">30+</span></div>
+    <div><span id="sh-what"></span> Paler, dashed: rougher. No colour: too few boreholes.</div>
+  </div>
   <div id="hint" aria-hidden="true">Hover or tap to read the nearest contour, a bike route's grade or a buried creek. Zoom in for 1 m lines.</div>
 </section>
 <div id="map"></div>
 <div id="readout"></div>
+<section id="shale-card" aria-label="Depth to shale here" hidden><button type="button" class="icon-btn" id="shale-close" aria-label="Close">×</button><div id="shale-out"></div></section>
 <!-- Everything a screen reader should hear on its own (heights, search results) is written here. -->
 <div id="sr-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 </main>
@@ -299,6 +329,7 @@ const CONTOURS = DATA_BASE + "contours.pmtiles";
 const HILLSHADE = DATA_BASE + "hillshade.pmtiles";   // optional; hidden if missing
 const BIKE = DATA_BASE + "bike_grades.pmtiles";       // optional; hidden if missing
 const RIVERS = DATA_BASE + "lost_rivers.geojson";     // optional; hidden if missing
+const SHALE = DATA_BASE + "shale/";                  // optional depth to shale (shale.py); only fetched when switched on
 const TERRAIN = DATA_BASE + "terrain.pmtiles";        // optional 3D terrain; only fetched when switched on
 // Set to true if you deploy the z/x/y directory export instead of PMTiles.
 const ZXY = false;
@@ -331,7 +362,9 @@ const map = new maplibregl.Map({
     'Boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
     '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a> · ' +
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
-    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>' },
+    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a> · ' +
+    'Shale: <a href="https://data.ontario.ca/dataset/borehole">Ontario boreholes</a> and <a href="https://data.ontario.ca/dataset/well-records">well records</a>, ' +
+    '<a href="https://www.ontario.ca/page/open-government-licence-ontario">OGL–Ontario</a>' },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 const geolocate = new maplibregl.GeolocateControl({ trackUserLocation: false });
@@ -446,6 +479,15 @@ map.on("load", async () => {
     if (params.get("bike") === "1") { document.getElementById("bike").checked = true; setBike(true); }
   } catch (e) { console.info("No bike layer:", e.message); }
 
+  // Depth to shale: the row shows if the files exist; they load only when it's on.
+  try {
+    const r = await fetch(SHALE + "contours.json", { method: "HEAD" });
+    if (!r.ok) throw new Error(r.status);
+    showLayerRow("shale-wrap");
+    const m = params.get("shale");
+    if (m) { document.getElementById("shale").checked = true; await setShale(true, m === "asl" ? "e" : "d"); }
+  } catch (e) { console.info("No depth to shale layer:", e.message); }
+
   // 3D terrain: the row shows if the file exists; tiles load only when it's on.
   try {
     const r = await fetch(TERRAIN, { method: "HEAD" });
@@ -480,6 +522,103 @@ function setRivers(on) {
   document.getElementById("rv-legend").hidden = !on;
 }
 document.getElementById("rivers").addEventListener("change", e => { setRivers(e.target.checked); layersChanged(); });
+
+// ---- Depth to shale --------------------------------------------------------
+// Made by shale.py from Ontario's open borehole records. Lines are either depth
+// below today's ground ("d", every 5 m) or the height of the shale ("e").
+const SHALE_LAYERS = ["shale-tint", "shale-rough", "shale-fair", "shale-label"];
+let shaleMode = "d", shaleData = null, shaleSeq = 0;
+const shaleOn = () => document.getElementById("shale").checked && !!map.getLayer("shale-fair");
+const getJSON = u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+async function unpack(s) {
+  const raw = Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+}
+function loadShale() {
+  return shaleData ||= Promise.all([getJSON(SHALE + "grid.json"), getJSON(SHALE + "holes.json")]).then(async ([g, holes]) => {
+    for (const k of ["cls", "logs", "till", "tilltop", "soil"]) g[k] = await unpack(g[k]);
+    g.top = new Int16Array((await unpack(g.top)).buffer);
+    return { g, holes };
+  }).catch(e => { shaleData = null; throw e; });
+}
+async function setShale(on, mode = shaleMode) {
+  shaleMode = mode;
+  const seq = ++shaleSeq;
+  document.querySelectorAll("[data-shm]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.shm === mode)));
+  document.getElementById("sh-legend").hidden = !on;
+  document.getElementById("sh-what").textContent = mode === "d" ? "Lines: depth below grade, every 5 m." : "Lines: top of shale above sea level, every 5 m.";
+  if (!on) closeShaleCard();
+  if (on && !map.getSource("shale")) {
+    const [lines, { g }] = await Promise.all([getJSON(SHALE + "contours.json"), loadShale()]);
+    if (!map.getSource("shale")) {
+      const W = [g.west, g.north], E = [g.east, g.south], sw = (a, b, c) => ["interpolate", ["exponential", 1.5], ["zoom"], 11, a, 14, b, 17, c];
+      map.addSource("shale", { type: "geojson", data: lines });
+      map.addSource("shale-tint", { type: "image", url: SHALE + "tint.png", coordinates: [W, [E[0], W[1]], E, [W[0], E[1]]] });
+      map.addLayer({ id: "shale-tint", type: "raster", source: "shale-tint", paint: { "raster-opacity": 0.75, "raster-fade-duration": 0 } }, map.getLayer("hillshade") ? "hillshade" : "c1");
+      map.addLayer({ id: "shale-rough", type: "line", source: "shale", layout: { "line-join": "round" },
+        paint: { "line-color": "#0e3463", "line-width": sw(1, 1.7, 3), "line-dasharray": [2.5, 1.8], "line-opacity": 0.8 } }, "c-hi");
+      map.addLayer({ id: "shale-fair", type: "line", source: "shale", layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#0e3463", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11, ["case", ["==", ["get", "t"], 1], 1.8, 1], 14, ["case", ["==", ["get", "t"], 1], 3, 1.9], 17, ["case", ["==", ["get", "t"], 1], 5, 3.2]] } }, "c-hi");
+      map.addLayer({ id: "shale-label", type: "symbol", source: "shale", minzoom: 11.5,
+        layout: { "symbol-placement": "line", "symbol-spacing": 260, "text-font": ["Noto Sans Regular"], "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 17, 14.5], "text-max-angle": 35, "text-padding": 3 },
+        paint: { "text-color": "#0e3463", "text-halo-color": "rgba(255,255,255,0.95)", "text-halo-width": 2 } });
+    }
+  }
+  if (seq !== shaleSeq || !map.getLayer("shale-fair")) return;
+  for (const [id, k] of [["shale-rough", 1], ["shale-fair", 2]]) map.setFilter(id, ["all", ["==", ["get", "m"], mode], ["==", ["get", "k"], k]]);
+  map.setFilter("shale-label", ["==", ["get", "m"], mode]);
+  map.setLayoutProperty("shale-label", "text-field", ["concat", ["to-string", ["get", "v"]], mode === "d" ? " m deep" : " m"]);
+  for (const id of SHALE_LAYERS) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+}
+function shaleFailed(e) {
+  console.warn("Depth to shale failed:", e);
+  document.getElementById("shale").checked = false; setShale(false); layersChanged();
+  readout.textContent = "Depth to shale couldn't be loaded. Try again."; readout.classList.add("on"); say(readout.textContent);
+}
+document.getElementById("shale").addEventListener("change", e => { setShale(e.target.checked).catch(shaleFailed); layersChanged(); });
+document.querySelectorAll("[data-shm]").forEach(b => b.addEventListener("click", () => { setShale(true, b.dataset.shm).catch(shaleFailed); syncURL(); }));
+
+const shaleCard = document.getElementById("shale-card");
+let shalePin = null, cardSeq = 0;
+function closeShaleCard() { ++cardSeq; shaleCard.hidden = true; document.body.classList.remove("shale-open"); shalePin?.remove(); }
+document.getElementById("shale-close").addEventListener("click", closeShaleCard);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !shaleCard.hidden) closeShaleCard(); });
+// The card: likely depth here, how sure, and the nearest holes that found rock.
+async function shaleAt(ll, name = "Here", mark = true) {
+  const seq = ++cardSeq;
+  let g, holes, ground, inside;
+  try { [{ g, holes }, ground, inside] = await Promise.all([loadShale(), heightAt(ll.lng, ll.lat), inCity(ll.lng, ll.lat)]); }
+  catch (e) { console.warn("Shale lookup failed:", e); if (seq === cardSeq) say("The depth to shale here couldn't be loaded."); return; }
+  if (seq !== cardSeq || !shaleOn()) return;
+  const out = document.getElementById("shale-out"), add = (text, cls, tag = "p") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; out.append(e); return e; };
+  out.replaceChildren(); add(name, "", "h2");
+  const i = Math.floor((g.north - ll.lat) / (g.north - g.south) * g.ny) * g.nx + Math.floor((ll.lng - g.west) / (g.east - g.west) * g.nx);
+  const z = ground + LAKE_M, c = inside ? g.cls[i] : 0, top = g.top[i] / 10, d = z - top;
+  const near = holes.map(h => [Math.hypot((h[0] - ll.lng) * 80500, (h[1] - ll.lat) * 111130), h]).filter(h => h[0] < (c ? 600 : 1000)).sort((a, b) => a[0] - b[0]).slice(0, 5);
+  let head, sure = "";
+  if (!inside) head = "Outside the city";
+  else if (c) {
+    head = d < 1.5 ? "Shale at or near the surface" : `About ${Math.round(d)} m to shale`;
+    sure = c === 2 ? `Fair: in testing, 8 in 10 estimates like this were within about ${near[0]?.[0] < 200 ? 2 : 3} m.` : "Rough: in testing, 8 in 10 estimates like this were within about 6 m.";
+  } else { head = "Too few boreholes"; sure = "Not enough holes nearby reach shale to give a depth."; }
+  add(head, "big"); if (sure) add(sure);
+  if (inside) {
+    add(`Ground ${z.toFixed(1)} m above sea level` + (c ? `, top of shale about ${Math.round(top)} m.` : "."), "soft");
+    if (!c && g.soil[i] !== 255 && g.soil[i] >= 12) add(`Holes within 250 m go down ${Math.round(g.soil[i] / 2)} m without logging shale.`);
+    const n = g.logs[i], t = g.till[i], tt = g.tilltop[i];
+    if (n !== 255 && n >= 5) add(`Till: in ${t}% of the ${n === 254 ? "254 or more" : n} older boreholes within 250 m` + (tt !== 255 && t >= 20 ? `, usually from ${(tt / 4).toFixed(1)} m down.` : "."), "soft");
+    if (near.length) {
+      const tb = add("", "", "table"), row = (cells, tag) => { const r = tb.insertRow(); for (const x of cells) { const q = document.createElement(tag); q.textContent = x; r.append(q); } };
+      row(["Nearest holes to reach rock", "Rock at", "Drilled"], "th");
+      for (const [m, h] of near) row([`${Math.round(m)} m away`, `${h[2]} m`, h[3] || "not given"], "td");
+    }
+    add("A guide only, not for design. A site still needs its own boreholes.", "soft");
+  }
+  shaleCard.hidden = false; shaleCard.scrollTop = 0; document.body.classList.add("shale-open");
+  shalePin?.remove();
+  if (mark) { const el = document.createElement("div"); el.className = "pin"; el.setAttribute("aria-hidden", "true"); shalePin = new maplibregl.Marker({ element: el }).setLngLat(ll).addTo(map); }
+  say(`${name}. ${head}. ${sure}`.replace(/(\d) m\b/g, "$1 metres"));
+}
 
 // ---- 3D terrain ------------------------------------------------------------
 // Toronto is shallow (about 135 m from the lake to the top of the city), so the
@@ -538,19 +677,20 @@ map.on("click", () => { openLayers(false); if (!searchInput.value) openSearch(fa
 map.on("dragstart", () => openLayers(false));
 function updateLayersBadge() {
   // Count the extra layers that are switched on (hillshade is on by default, so it doesn't count).
-  const n = ["terrain", "bike", "rivers"].filter(id => !document.getElementById(id + "-wrap").hidden && document.getElementById(id).checked).length;
+  const n = ["terrain", "bike", "rivers", "shale"].filter(id => !document.getElementById(id + "-wrap").hidden && document.getElementById(id).checked).length;
   const badge = document.getElementById("layers-count");
   badge.textContent = n; badge.hidden = n === 0;
   layersBtn.setAttribute("aria-label", n ? `Layers, ${n} on` : "Layers");
 }
 function layersChanged() { updateLayersBadge(); syncURL(); }
-// Keep ?int= ?bike= ?rivers= ?3d= ?hs= in the address bar so a copied link opens the same view.
+// Keep ?int= ?bike= ?rivers= ?shale= ?3d= ?hs= in the address bar so a copied link opens the same view.
 function syncURL() {
   if (!ready) return;
   const q = new URLSearchParams(location.search);
   const set = (k, v) => v == null ? q.delete(k) : q.set(k, v);
   set("int", current === 1 ? null : current);
   set("bike", document.getElementById("bike").checked ? 1 : null);
+  set("shale", document.getElementById("shale").checked ? (shaleMode === "e" ? "asl" : "depth") : null);
   set("rivers", document.getElementById("rivers").checked ? 1 : null);
   set("3d", document.getElementById("terrain").checked ? exaggeration : null);
   set("vol", measureParam());
@@ -638,6 +778,7 @@ map.on("mousemove", e => { if (e.originalEvent.pointerType === "touch" || measur
 map.on("mouseout", () => { readout.classList.remove("on"); map.getLayer("c-hi") && map.setFilter("c-hi", ["==", ["get", "elev"], -9999]); });
 // A tap or click also tells screen readers what the readout says.
 map.on("click", e => { if (measuring) return; show(e, 44); if (readout.classList.contains("on")) say(readout.textContent.replace(/ m\b/g, " metres")); });
+map.on("click", e => { if (!measuring && shaleOn()) shaleAt(e.lngLat); });
 
 // ---- Height at a point -------------------------------------------------------
 // Reads the 3D terrain tiles directly (one ~60 KB tile per area, cached), so a
@@ -866,7 +1007,7 @@ let found = [], active = -1, searchSeq = 0, searchTimer = 0;
 function openSearch(open) {
   searchBox.hidden = !open;
   searchBtn.setAttribute("aria-expanded", String(open));
-  if (open) { openPrint(false); openMeasure(false); searchInput.focus(); loadIndex().catch(() => {}); }
+  if (open) { openLayers(false); openPrint(false); openMeasure(false); searchInput.focus(); loadIndex().catch(() => {}); }
   else closeResults();
 }
 function closeResults() { resultsEl.hidden = true; searchInput.setAttribute("aria-expanded", "false"); searchInput.removeAttribute("aria-activedescendant"); active = -1; }
@@ -911,10 +1052,12 @@ async function choose(i) {
   searchInput.value = r.label;
   let ll = r.ll;
   if (!ll) { const st = await shard(r.id); ll = toLL(st.m[0], st.m[1]); }
-  map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), r.zoom), essential: false });
+  map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), r.zoom), essential: false,
+    offset: shaleOn() && innerWidth <= 700 ? [0, -innerHeight * 0.1] : [0, 0] });     // clear of the shale card
   if (!pin) { const el = document.createElement("div"); el.className = "pin"; el.setAttribute("aria-hidden", "true"); pin = new maplibregl.Marker({ element: el }); }
   pin.setLngLat(ll).addTo(map);
-  describe(ll, r.label + ".", { visibleLabel: r.label });
+  if (shaleOn()) shaleAt(ll, r.label, false);
+  else describe(ll, r.label + ".", { visibleLabel: r.label });
 }
 searchBtn.addEventListener("click", () => openSearch(searchBox.hidden));
 document.getElementById("skip-search").addEventListener("click", e => { e.preventDefault(); openSearch(true); });
@@ -953,7 +1096,7 @@ const pbGo = document.getElementById("pb-go");
 const PAPERS = { letter: [8.5, 11, "Letter"], a4: [8.27, 11.69, "A4"], tabloid: [11, 17, "11x17"], a3: [11.69, 16.54, "A3"], super: [13, 19, "13x19"] };
 const pbPaper = document.getElementById("pb-paper"), pbCW = document.getElementById("pb-cw"), pbCH = document.getElementById("pb-ch");
 let unit = "in";
-const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain"]);
+const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain", "shale", "shale-tint"]);
 let paper = "letter", landscape = innerWidth > innerHeight, printing = false, lastURL = null;
 
 function glLimit() {
@@ -1017,6 +1160,7 @@ function credits(streets) {
   const c = ["Contours: NRCan HRDEM, 2023 lidar, Open Government Licence – Canada"];
   if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto");
   if (on("rivers")) c.push("Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0");
+  if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; a guide only`);
   if (streets && Object.values(map.getStyle().sources).some(s => s.type === "vector" && !String(s.url || "").startsWith("pmtiles:")))
     c.push("Streets: © OpenMapTiles © OpenStreetMap contributors");
   return ["Toronto contours, every metre · freems88.github.io/toronto-contours", c.join(" · ")];
@@ -1057,9 +1201,17 @@ async function savePrint() {
     const out = document.createElement("canvas"); out.width = W; out.height = H;
     const ctx = out.getContext("2d");
     ctx.drawImage(src, 0, 0);
-    // Credit line, about 6.5 pt, bottom right.
-    const fs = Math.round(6.5 / 72 * z.dpi), pad = Math.round(fs * 0.7), lines = credits(streets);
+    // Credits, about 6.5 pt, bottom right, wrapped to the paper's width.
+    const fs = Math.round(6.5 / 72 * z.dpi), pad = Math.round(fs * 0.7), lines = [];
     ctx.font = `${fs}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    for (const line of credits(streets)) {
+      let cur = "";
+      for (const part of line.split(" · ")) {
+        const next = cur ? `${cur} · ${part}` : part;
+        if (cur && ctx.measureText(next).width > W - pad * 4) { lines.push(cur); cur = part; } else cur = next;
+      }
+      lines.push(cur);
+    }
     const tw = Math.max(...lines.map(t => ctx.measureText(t).width));
     const bw = tw + pad * 2, bh = fs * 1.35 * lines.length + pad * 1.4;
     ctx.fillStyle = "rgba(244,241,234,0.88)";
@@ -1153,7 +1305,7 @@ function openMeasure(open, focus = true) {
   measureBtn.setAttribute("aria-expanded", String(open));
   document.body.classList.toggle("measuring", open);
   if (open) {
-    openSearch(false); openLayers(false); openPrint(false);
+    openSearch(false); openLayers(false); openPrint(false); closeShaleCard();
     readout.classList.remove("on"); map.getLayer("c-hi") && map.setFilter("c-hi", ["==", ["get", "elev"], -9999]);
     map.doubleClickZoom.disable();       // quick taps add points instead of zooming
   } else {
