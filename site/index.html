@@ -607,7 +607,7 @@ async function shaleAt(ll, name = "Here", mark = true) {
   add(head, "big"); if (sure) add(sure);
   if (inside) {
     add(`Ground ${z.toFixed(1)} m above sea level` + (c ? `, top of shale about ${Math.round(top)} m.` : "."), "soft");
-    if (!c && g.deep[i]) add(`That map puts it near ${g.deep[i]} m, give or take about 13 m.`, "soft");
+    if (!c && g.deep[i]) add(`That map puts it near ${g.deep[i]} m. Half its depths were within 6 m in testing, but 1 in 5 were far out.`, "soft");
     if (!c && g.soil[i] !== 255 && g.soil[i] >= 12) add(`Holes within 250 m go down ${Math.round(g.soil[i] / 2)} m without logging shale.`);
     const n = g.logs[i], t = g.till[i], tt = g.tilltop[i];
     if (n !== 255 && n >= 5) add(`Till: in ${t}% of the ${n === 254 ? "254 or more" : n} detailed borehole logs within 250 m` + (tt !== 255 && t >= 20 ? `, usually from ${(tt / 4).toFixed(1)} m down.` : "."), "soft");
