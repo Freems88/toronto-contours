@@ -84,7 +84,7 @@ in `build/<area>/`, and `make city` deletes `build/city` first.
    5 m lines from z13, 1 m lines from z15, max zoom z16 (MapLibre overzooms past that).
    It writes one `contours.pmtiles` file, and the pipeline also measures a z/x/y
    directory export.
-6. **hillshade (optional):** 2 m average, then `gdaldem hillshade -multidirectional`,
+6. **hillshade (optional):** 2 m average with the lake left out, then `gdaldem hillshade -multidirectional`,
    web mercator, WebP MBTiles with overviews, then `pmtiles convert`.
 
 ## Depth to shale
@@ -290,7 +290,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 | Output | Size |
 |---|---|
 | `contours.pmtiles` (z10–16) | **47.4 MB** |
-| `hillshade.pmtiles` (2 m, WebP, z11–16) | **31.7 MB** |
+| `hillshade.pmtiles` (2 m, WebP, z11–16) | **31.3 MB** |
 | `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
 | `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
 | `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **10.6 MB** |

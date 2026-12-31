@@ -350,6 +350,14 @@ def hillshade(args):
     run(["gdalwarp", "-q", "-overwrite", "-tr", HILLSHADE_RES_M, HILLSHADE_RES_M,
          "-r", "average", "-co", "COMPRESS=ZSTD", "-co", "BIGTIFF=YES", "-co", "TILED=YES",
          d / "dtm.tif", dem2])
+    # Drop the lake, so the basemap's water shows instead of a grey slab out to the city limits.
+    import rasterio
+    with rasterio.open(dem2, "r+") as r:
+        for _, w in r.block_windows(1):
+            z = r.read(1, window=w)
+            if ((z != r.nodata) & (z < WATER_MAX_M)).any():
+                z[z < WATER_MAX_M] = r.nodata
+                r.write(z, 1, window=w)
     run(["gdaldem", "hillshade", "-q", "-multidirectional", "-z", 2,
          "-co", "COMPRESS=ZSTD", "-co", "BIGTIFF=YES", "-co", "TILED=YES", dem2, hs])
     # Alpha so the lake and outside-city are transparent; then web mercator tiles
