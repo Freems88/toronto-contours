@@ -87,7 +87,7 @@ An optional layer (`?shale=depth`, or `?shale=asl`), off until someone turns it 
 shale is below today's ground or the height of the top of shale above sea level. Tap the map, or search a place, for the
 likely depth there, how sure it is and the nearest boreholes that found rock. `make shale` builds it; `shale.py` says how.
 
-- It covers Toronto and Mississauga, further than the contours do. `CITIES` at the top of `shale.py` lists the outlines; its
+- It covers Toronto and Mississauga. `CITIES` at the top of `shale.py` lists the outlines; its
   comment says how to add a city. Mississauga's outline is Statistics Canada's (2021 census subdivisions, Statistics Canada Open Licence).
 - About 10,600 holes that reach rock carry the surface (4,400 in Mississauga). Another 58,000 stop in soil.
 - **Tested** by hiding whole 500 m blocks of holes: in "fair" areas (solid lines, 13% of Toronto and 42% of Mississauga) 8 in 10 estimates are

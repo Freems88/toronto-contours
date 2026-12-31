@@ -697,6 +697,8 @@ async function shaleAt(ll, name = "Here", mark = true) {
       const tb = add("", "", "table"), row = (cells, tag) => { const r = tb.insertRow(); for (const x of cells) { const q = document.createElement(tag); q.textContent = x; r.append(q); } };
       row(["Nearest holes to reach rock", "Rock at", "Drilled"], "th");
       for (const [m, h] of near) row([`${Math.round(m)} m away`, `${h[2]} m`, h[3] || "not given"], "td");
+      const m3 = near.slice(0, 3).map(h => h[1][2]).sort((a, b) => a - b)[near.length > 2 ? 1 : 0];
+      if (c && Math.abs(m3 - d) > 3) add("Those depths are from the ground when each hole was drilled. It may have been dug out or filled since, or slope between here and there.", "soft");
     } else if (c) add("From boreholes in nearby sites' own reports, which aren't listed here.", "soft");
     add("A guide only, not for design. A site still needs its own boreholes.", "soft");
   }
