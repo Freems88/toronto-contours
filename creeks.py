@@ -3,21 +3,22 @@
 
   site/data/likely_creeks.geojson
 
-  python creeks.py build                 the two test areas: Cooksville Creek and west Toronto
+  python creeks.py build                 both cities (--areas cooksville,west for a quick test)
   python creeks.py check                 how often the pipe rule lands on a creek the Lost Rivers map already shows
 
 The same steps in both cities:
 
-  mapped   drawn. A stream on the federal/provincial map of about 1982 (NRCan National Hydro Network) with no open water
+  mapped   drawn. A stream on the federal/provincial map of 1982 (1992 in places) (NRCan National Hydro Network) with no open water
            in the City's current mapping within 25 m and no channel left in the lidar, for at least 150 m. Left out where
-           the Lost Rivers map already shows the creek.
+           the Lost Rivers map already shows the creek, or where the sewer beside it is older than the map.
   pipe     never drawn. A storm or combined sewer 0.9 m or wider that runs for 300 m or more along a valley bottom in the
            lidar, within 100 m of a Lost Rivers creek, so a tap on that creek can say when the sewer went in.
 
 Pipes alone are not drawn as creeks: in a part of Toronto the settings were not tuned on, about a third of what the pipe
 rule finds is more than 60 m from any known creek (python creeks.py check). Install dates are the City's: a clue to when
 a creek was buried, not proof, since a pipe can be a replacement."""
-import argparse, json, os, urllib.request, warnings, zipfile
+import argparse, itertools, json, urllib.request, warnings, zipfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
 
@@ -34,8 +35,9 @@ FILES = {
 }
 MISS = "https://services6.arcgis.com/hM5ymMLbxIyWTjn2/arcgis/rest/services/"
 CRS = 2952
-# city, lon/lat window. "check" is an area the settings were not tuned on.
-AREAS = {"cooksville": ("miss", (-79.690, 43.545, -79.555, 43.655)), "west": ("tor", (-79.500, 43.625, -79.360, 43.735)),
+# city, lon/lat window (None = the whole city). "check" is an area the settings were not tuned on.
+AREAS = {"toronto": ("tor", None), "mississauga": ("miss", None),
+         "cooksville": ("miss", (-79.690, 43.545, -79.555, 43.655)), "west": ("tor", (-79.500, 43.625, -79.360, 43.735)),
          "check": ("tor", (-79.360, 43.665, -79.220, 43.775))}
 RES = 4                                             # metres: the lidar's own 4 m overview is enough
 HA, DEEP, WIDE, NEAR, ANGLE, RUN, GAP = 25, 1.0, 900, 40, 35, 300, 250
@@ -81,8 +83,11 @@ def dem(name):
     from contours import HRDEM_DTM
     f = B / f"dem_{name}.tif"
     if not f.exists():
-        w, s, e, n = AREAS[name][1]; t = Transformer.from_crs(4326, CRS, always_xy=True)
-        xs, ys = zip(*[t.transform(x, y) for x in (w, e) for y in (s, n)])
+        if AREAS[name][1]:
+            w, s, e, n = AREAS[name][1]; t = Transformer.from_crs(4326, CRS, always_xy=True)
+            xs, ys = zip(*[t.transform(x, y) for x in (w, e) for y in (s, n)])
+        else:                                        # 1 km past the city line, so valleys near it keep their catchment
+            w, s, e, n = cities()[AREAS[name][0]].bounds; xs, ys = (w - 1000, e + 1000), (s - 1000, n + 1000)
         x0, x1, y0, y1 = (round(v / RES) * RES for v in (min(xs), max(xs), min(ys), max(ys)))
         with rasterio.open(HRDEM_DTM, overview_level=1) as src, WarpedVRT(
                 src, crs=f"EPSG:{CRS}", transform=rasterio.transform.from_origin(x0, y1, RES, RES),
@@ -115,11 +120,11 @@ def pipes(city, bounds):
     s = s[(s.d >= SIDE_PIPE) & s.geometry.notna()].explode(index_parts=False); return s[s.length > 1].reset_index(drop=True)
 
 
-def open_water(city, bounds):
+def open_water(bounds):
+    """Open water in either city's mapping: creeks on the city line can be in only one of them."""
     import geopandas as gpd
-    if city == "tor": return [*gpd.read_file(B / "waterbody.gpkg", bbox=tuple(bounds)).geometry, *gpd.read_file(B / "waterline.gpkg", bbox=tuple(bounds)).geometry]
-    c = gpd.read_file(B / "Culvert_Ditch.gpkg", bbox=tuple(bounds))
-    return [*gpd.read_file(B / "Waterbody.gpkg", bbox=tuple(bounds)).geometry, *c[c.FEATURE == "DITCH"].geometry]
+    read = lambda f: gpd.read_file(B / f"{f}.gpkg", bbox=tuple(bounds)); c = read("Culvert_Ditch")
+    return [g for d in (read("waterbody"), read("waterline"), read("Waterbody"), c[c.FEATURE == "DITCH"]) for g in d.geometry]
 
 
 def lost_rivers():
@@ -220,7 +225,7 @@ def area(name, outline):
     import geopandas as gpd, shapely
     city, _ = AREAS[name]; r, z = dem(name); box = shapely.box(*r.bounds); limit = outline[city].intersection(box)
     h = gpd.read_file(B / "nhn.gpkg", bbox=tuple(r.bounds)); h["geometry"] = h.intersection(limit); h = h.explode(index_parts=False)
-    h = h[(h.geom_type == "LineString") & (h.length > 1)].reset_index(drop=True); s = pipes(city, r.bounds); s = s[s.intersects(limit)].reset_index(drop=True); water = open_water(city, r.bounds); lost = lost_rivers()
+    h = h[(h.geom_type == "LineString") & (h.length > 1)].reset_index(drop=True); s = pipes(city, r.bounds); s = s[s.intersects(limit)].reset_index(drop=True); water = open_water(r.bounds); lost = lost_rivers()
     v = valley_pipes(r, z, s, [*water, *h.geometry]); rows = []
     for m in join(gone_streams(r, z, h, s, water)):                      # not where the Lost Rivers map has it already
         if near(points([m["geometry"]])[0], lost.geometry, 60).mean() < .5: rows.append(m)
@@ -233,7 +238,10 @@ def area(name, outline):
 # --- Commands ---------------------------------------------------------------
 def build(a):
     import pandas as pd
-    fetch(); o = cities(); g = pd.concat([area(n, o) for n in a.areas.split(",")], ignore_index=True); g["geometry"] = g.simplify(1.0)
+    fetch(); o = cities()
+    with ProcessPoolExecutor(2) as ex: g = pd.concat(ex.map(area, a.areas.split(","), itertools.repeat(o)), ignore_index=True)      # about 4 GB each at most
+    odd = (g.kind == "mapped") & (g.y1 > 0) & (g.y1 < g["map"])       # the sewer is older than the map that shows the stream
+    print("left out because the evidence conflicts:", round(g[odd].length.sum() / 1000, 1), "km"); g = g[~odd].copy(); g["geometry"] = g.simplify(1.0)
     for (k), q in g.groupby("kind"): print(k, len(q), "pieces", round(q.length.sum() / 1000, 1), "km; with a pipe date", round(q[q.y0 > 0].length.sum() / 1000, 1), "km")
     gj = json.loads(g.explode(index_parts=False).to_crs(4326).to_json(drop_id=True))
     for f in gj["features"]:
@@ -247,11 +255,11 @@ def check(a):
     fetch(); lost = lost_rivers()
     for name in ("west", "check"):
         r, z = dem(name); s = pipes("tor", r.bounds); inner = shapely.box(*r.bounds).buffer(-200).intersection(lost.buffer(1000).union_all())
-        wet = [*open_water("tor", r.bounds)]; rnd = shapely.points(np.random.default_rng(0).uniform(inner.bounds[:2], inner.bounds[2:], (20000, 2)))
+        wet = [*open_water(r.bounds)]; rnd = shapely.points(np.random.default_rng(0).uniform(inner.bounds[:2], inner.bounds[2:], (20000, 2)))
         for tag, P in (("anywhere", rnd), ("every sewer 0.9 m+", points(s[s.d >= WIDE].geometry)[0]), ("valley rule", points(valley_pipes(r, z, s, wet).geometry)[0])):
             P = P[shapely.within(P, inner)]; print(f"{name:6s} {tag:20s} {len(P) / 100:6.1f} km; within 60 m of a known creek {near(P, lost.geometry, 60).mean():.0%}, 100 m {near(P, lost.geometry, 100).mean():.0%}")
 
 
 if __name__ == "__main__":
     warnings.filterwarnings("ignore"); p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["build", "check"]); p.add_argument("--areas", default="cooksville,west"); a = p.parse_args(); globals()[a.command](a)
+    p.add_argument("command", choices=["build", "check"]); p.add_argument("--areas", default="toronto,mississauga"); a = p.parse_args(); globals()[a.command](a)

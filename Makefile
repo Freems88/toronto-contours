@@ -5,7 +5,7 @@
 #   make bike         cycling network coloured by grade (after make city)
 #   make terrain      small terrain-RGB tiles for the 3D view (~0.7 GB read, no 1 m download)
 #   make rivers       buried creeks (lost rivers) GeoJSON into site/data
-#   make creeks       likely buried creeks and sewer dates into site/data (creeks.py; test areas only so far)
+#   make creeks       likely buried creeks and sewer dates into site/data (creeks.py, ~5 min)
 #   make shale        depth to shale from Ontario's open boreholes into site/data/shale (~460 MB download; needs mdbtools)
 #   make search       place search index (addresses, corners, places) into site/data/search
 #   make crops        smoothing before/after PNGs
