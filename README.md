@@ -2,7 +2,7 @@
 
 **Live map: https://contours.nestforge.ca/**
 
-A free, static, zoomable **1 m contour map of the City of Toronto**, built entirely
+A free, static, zoomable **1 m contour map of Toronto and Mississauga**, built entirely
 from open data. There are no accounts and no server: one `index.html` plus PMTiles files.
 
 - **Contours:** 1 m lines, with heavier 5 m lines and labelled 10 m index lines
@@ -15,6 +15,7 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 |---|---|---|
 | 1 m bare-earth DTM | NRCan High Resolution Digital Elevation Model (HRDEM), CanElevation Series, `hrdem-mosaic-1m` (tile `8_2`), read from the public bucket `s3://canelevation-dem` (ca-central-1) | [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | City boundary | City of Toronto Open Data, *Regional Municipal Boundary* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
+| Mississauga boundary | Statistics Canada, 2021 Census digital boundary file (census subdivision 3521005) | [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence) |
 | Cycling network | City of Toronto Open Data, *Cycling Network* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Place search (addresses, corners, place names) | City of Toronto Open Data, *Address Points (Municipal)* and *Intersection File* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Buried creeks ("lost rivers") and 1882 shoreline | Marcel Fortin, U of T Map & Data Library, with the Lost Rivers project and Geohistory-Géohistoire Canada: [*Lost Rivers -- Disappearing Rivers of Toronto*](https://doi.org/10.5683/SP2/2AHETH), Borealis, 2017 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
@@ -30,7 +31,12 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 
 ### What the elevation data actually is (checked 2026-12-11)
 
-- **Lidar vintage:** every bit of land inside the city comes from a single lidar project,
+- **Lidar vintage, Mississauga (checked 2026-12-31):** the mosaic uses the newest survey at each spot. About 43% of
+  Mississauga (the north and east, including the airport) is the same 2023 survey as Toronto. About 50% is
+  **NRCAN-GTA2015** (2015-04-25) and 7%, in the west, NRCAN-HALTON (2018-06-09). Construction and grading since then don't
+  show. Along the lines where the surveys meet there is no overall step: the median is 0.00 m at about 2,200 sample points, and the
+  scatter is no larger than the ground's own a few metres away. The Toronto border is 2023 on both sides.
+- **Lidar vintage, Toronto:** every bit of land inside the city comes from a single lidar project,
   **TRCA-GTA_2023**. Its STAC acquisition date is 2023-05-11. The only part of the
   buffered city boundary filled by older data is about 457 ha of inner-harbour water
   (from NRCAN-York_2019). That area sits at about 75.0 m and is masked out. The older
@@ -54,7 +60,7 @@ brew install micromamba        # or use conda/mamba
 make env                       # conda-forge: GDAL, tippecanoe, go-pmtiles, rasterio, scipy…
 make test                      # ~1 min: Christie Pits -> Humber
 make crops                     # smoothing before/after PNGs in build/crops/
-make city                      # whole city: ~2.6 GB download, ~30–40 min on a laptop
+make city                      # both cities: ~3.8 GB download, ~45–60 min on a laptop
 make site && make serve        # preview at http://localhost:8080
 ```
 
@@ -64,9 +70,9 @@ in `build/<area>/`, and `make city` deletes `build/city` first.
 
 ### Pipeline
 
-1. **boundary:** download the Toronto boundary and buffer it by 100 m in EPSG:2952.
+1. **boundary:** download the Toronto and Mississauga boundaries, join them (closing slivers where the two files disagree) and buffer by 100 m in EPSG:2952.
 2. **fetch:** download only the 512×512 blocks of the remote HRDEM COG that touch the
-   buffered boundary (2,811 blocks, about 2.6 GB). Then warp locally to EPSG:2952 at 1 m
+   buffered boundary (4,163 blocks, about 3.8 GB). Then warp locally to EPSG:2952 at 1 m
    (bilinear) and clip, giving `dtm.tif`, a COG.
 3. **smooth:** NaN-aware Gaussian blur with **sigma = 2 m** by default (`SIGMA=` to
    change it). Pixels below 75.4 m (the Lake Ontario / harbour surface) are masked, so
@@ -175,13 +181,13 @@ a sewer runs today.
 
 ## 3D terrain (exaggerated)
 
-`make terrain` (`python contours.py terrain`) builds `site/data/terrain.pmtiles` (7.5 MB),
+`make terrain` (`python contours.py terrain`) builds `site/data/terrain.pmtiles` (10.6 MB),
 Mapbox terrain-RGB in lossless WebP, 512 px tiles, z8–13 (about 7 m per pixel at Toronto,
 so no finer than z14 in 256 px terms). It reads the HRDEM mosaic's 4 m overview straight
-from S3 with `gdalwarp -ovr 1` (about 0.5 GB of reads), so it doesn't need the 1 m download.
+from S3 with `gdalwarp -ovr 1` (about 0.7 GB of reads), so it doesn't need the 1 m download.
 
 - Heights are stored as metres above the lake (75 m subtracted, 0.1 m steps, lightly
-  smoothed). Outside the city they ramp down to 0 over 2.5 km, so there's no cliff where
+  smoothed). Outside the two cities they ramp down to 0 over 2.5 km, so there's no cliff where
   the tiles end (MapLibre treats missing terrain as 0).
 - The map only fetches the file when the **3D terrain** switch is on (one empty HEAD
   request otherwise). It tilts to 60° and offers 2×, 3× (default) and 5× height. The
@@ -216,12 +222,12 @@ The map is visual, so the page also says the height of the ground in words.
   `index.json` (street and place names, 115 KB gzipped) loads when the search opens, then
   each search reads one of 64 shards (about 50 KB gzipped) with house numbers and corners.
   10 MB on disk in all. No geocoding service, no key, and searches never leave the browser.
-  `city.json` (9 KB) is the simplified city limit, used to say "outside Toronto".
+  `city.json` (15 KB) holds simplified outlines: `rings` is Toronto alone (`shale.py` reads it), `cover` is the whole map, used to say when a place is outside it. `python contours.py city-limits` rebuilds just that file.
 
 ## Hill volume (shovel button)
 
 The shovel button by the title measures how much is in a hill. Tap points around its foot
-and close the outline. It works on any mound in the city. It runs in the browser on the 3D terrain tiles (z13, ~7 m cells), so it adds no files.
+and close the outline. It works on any mound on the map. It runs in the browser on the 3D terrain tiles (z13, ~7 m cells), so it adds no files.
 
 - **Draped base:** the floor under the hill is a smooth surface stretched across the outline,
   solved as Laplace's equation (over-relaxation) with the heights just outside the outline as
@@ -259,7 +265,8 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 
 ## Known limitations
 
-- **Lidar vintage:** the surface is spring 2023. Construction since then (new
+- **Toronto-only layers:** bike routes, buried creeks and the place search don't cover Mississauga.
+- **Lidar vintage:** the surface is spring 2023 in Toronto, and 2015 to 2023 in Mississauga (see above). Construction since then (new
   subdivisions, the Ontario Line, Port Lands re-naturalisation, the new Don mouth) isn't
   reflected.
 - **Vertical accuracy:** HRDEM lidar DTMs are typically about ±0.1–0.2 m RMSE in open
@@ -276,21 +283,20 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
   Hydro-flattened ponds and rivers show as flat areas.
 - **Water:** anything below 75.4 m is masked, which hides the lowest beach strips along
   the lakeshore and Toronto Islands. Lake level varies about ±0.5 m from year to year.
-- **Edges:** the clip extends 100 m past the city limit, and lines stop abruptly there.
+- **Edges:** the clip extends 100 m past the outer city limits, and lines stop abruptly there.
 
-## Output sizes (full city, sigma 2 m, built 2026-12-11)
+## Output sizes (both cities, sigma 2 m, built 2026-12-31)
 
 | Output | Size |
 |---|---|
-| `contours.pmtiles` (z10–16) | **34.2 MB** |
-| same with max zoom z17 | 57.6 MB (not needed: z16 overzooms cleanly) |
-| `hillshade.pmtiles` (2 m, WebP, z11–16) | **21.5 MB** |
+| `contours.pmtiles` (z10–16) | **47.4 MB** |
+| `hillshade.pmtiles` (2 m, WebP, z11–16) | **31.7 MB** |
 | `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
 | `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
-| `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **7.5 MB** |
+| `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **10.6 MB** |
 | `search/` (place search index, 66 JSON files) | **10.4 MB** (4 MB gzipped); about 165 KB per first search |
-| z/x/y directory export (uncompressed .pbf) | 42.9 MB in 4,835 files, largest tile 142 KB |
-| DTM download from HRDEM | about 2.6 GB (2,811 COG blocks) |
-| Intermediate rasters in `build/city/` | about 3.3 GB (safe to delete) |
+| z/x/y directory export (uncompressed .pbf) | 59.6 MB in 6,976 files, largest tile 144 KB |
+| DTM download from HRDEM | about 3.8 GB (4,163 COG blocks) |
+| Intermediate rasters in `build/city/` | about 5.3 GB (safe to delete) |
 
 Everything is far below GitHub Pages' limits (1 GB site, 100 MB per file), so R2 is optional.

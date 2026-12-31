@@ -1,9 +1,9 @@
-# Toronto 1 m contour map. `make` builds the whole city from scratch.
+# Toronto and Mississauga 1 m contour map. `make` builds it all from scratch.
 #   make env          create the conda-forge environment (once)
 #   make test         Christie Pits -> Humber test area
-#   make city         whole City of Toronto (downloads ~2.6 GB)
+#   make city         Toronto and Mississauga (downloads ~3.8 GB)
 #   make bike         cycling network coloured by grade (after make city)
-#   make terrain      small terrain-RGB tiles for the 3D view (~0.5 GB read, no 1 m download)
+#   make terrain      small terrain-RGB tiles for the 3D view (~0.7 GB read, no 1 m download)
 #   make rivers       buried creeks (lost rivers) GeoJSON into site/data
 #   make shale        depth to shale from Ontario's open boreholes into site/data/shale (~460 MB download; needs mdbtools)
 #   make search       place search index (addresses, corners, places) into site/data/search
