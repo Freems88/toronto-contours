@@ -19,3 +19,6 @@ dependencies:
   - contourpy
   - pillow
   - inflate64
+  - pyflwdir
+  - networkx
+  - requests

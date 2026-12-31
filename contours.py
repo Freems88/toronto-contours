@@ -861,6 +861,19 @@ def lost_rivers(args):
     g = pd.concat([rivers, sh], ignore_index=True)
     g["geometry"] = g.geometry.simplify(1.0)
     g = g.explode(index_parts=False)
+    # The shoreline file also traces its own map frame: straight sides of 800 m to 45 km. No real stretch is over 600 m.
+    from shapely.geometry import LineString, MultiLineString
+    def unframe(line):
+        runs, c = [[line.coords[0]]], list(line.coords)
+        for p, q in zip(c, c[1:]):
+            if math.dist(p[:2], q[:2]) > 700:
+                runs.append([q])
+            else:
+                runs[-1].append(q)
+        return MultiLineString([LineString(r) for r in runs if len(r) > 1])
+    shore = g.kind == "shore1882"
+    g.loc[shore, "geometry"] = g[shore].geometry.apply(unframe)
+    g = g[~g.is_empty].explode(index_parts=False)
     g = g[g.length > 2].to_crs("EPSG:4326")
     dst = ROOT / "site" / "data" / "lost_rivers.geojson"
     dst.parent.mkdir(parents=True, exist_ok=True)

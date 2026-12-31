@@ -77,6 +77,7 @@
   #legend em { font-style:normal; }
   #legend i, .legend i { display:inline-block; width:18px; height:5px; border-radius:3px; margin-right:5px; vertical-align:middle; }
   .legend i.dash { height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#1f5fae 0 6px,transparent 6px 9px); }
+  .legend i.likely { height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#8a4fb0 0 3px,transparent 3px 6px); }
   .legend i.dot { height:3px; border-radius:0; background:repeating-linear-gradient(90deg,#4a7fa8 0 2px,transparent 2px 5px); }
   #hint { font-size:12.5px; color:#6b5a4a; margin-top:6px; }
   .maplibregl-ctrl-attrib { font-size:11px; }
@@ -285,7 +286,7 @@
         <button type="button" data-ex="5" aria-pressed="false">5×</button>
       </div>
     </div>
-    <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers" aria-hidden="true"></span><span class="txt">Buried creeks<small>Toronto's lost rivers and 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
+    <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers" aria-hidden="true"></span><span class="txt">Buried creeks<small>Toronto's lost rivers, likely ones in both cities, 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
     <label class="layer-row" id="shale-wrap" hidden><span class="sw sw-shale" aria-hidden="true"></span><span class="txt">Depth to shale<small>From open borehole records; tap for a depth</small></span><input type="checkbox" role="switch" id="shale"></label>
     <label class="layer-row" id="sand-wrap" hidden><span class="sw sw-sand" aria-hidden="true"></span><span class="txt">Sandy ground<small>3 to 12 m down, from the same records; replaces shale</small></span><input type="checkbox" role="switch" id="sand"></label>
   </div>
@@ -305,6 +306,7 @@
       <span><i class="dash"></i>buried creek</span>
       <span><i style="background:#3d7cc9;height:2px"></i>still above ground</span>
       <span><i class="dot"></i>1882 shoreline</span>
+      <span id="lk-key" hidden><i class="likely"></i>likely buried (on 1982–92 maps, gone now)</span>
     </div>
   </div>
   <div id="sh-legend" class="legend" hidden aria-label="Depth to shale legend">
@@ -343,6 +345,7 @@ const CONTOURS = DATA_BASE + "contours.pmtiles";
 const HILLSHADE = DATA_BASE + "hillshade.pmtiles";   // optional; hidden if missing
 const BIKE = DATA_BASE + "bike_grades.pmtiles";       // optional; hidden if missing
 const RIVERS = DATA_BASE + "lost_rivers.geojson";     // optional; hidden if missing
+const LIKELY = DATA_BASE + "likely_creeks.geojson";  // optional likely buried creeks (creeks.py)
 const SAND = DATA_BASE + "sand/";                    // optional sandy ground (sand.py)
 const SHALE = DATA_BASE + "shale/";                  // optional depth to shale (shale.py); only fetched when switched on
 const TERRAIN = DATA_BASE + "terrain.pmtiles";        // optional 3D terrain; only fetched when switched on
@@ -379,7 +382,7 @@ const map = new maplibregl.Map({
     'Toronto boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
     '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a> · ' +
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
-    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a> · ' +
+    '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>; likely ones: <a href="https://open.canada.ca/data/en/dataset/a4b190fe-e090-4e6d-881e-b87956c07977">NRCan hydro network</a>, OGL–Canada, and the two cities\' sewers · ' +
     'Shale and sand: <a href="https://data.ontario.ca/dataset/borehole">Ontario boreholes</a> and <a href="https://data.ontario.ca/dataset/well-records">well records</a>, ' +
     '<a href="https://www.ontario.ca/page/open-government-licence-ontario">OGL–Ontario</a>, and <a href="https://open.canada.ca/data/dataset/d9d3a8c5-b9a8-f90b-9a3c-a8f4d4027b95">NRCan 3D model</a>, OGL–Canada; Mississauga outline: Statistics Canada' },
 });
@@ -474,6 +477,7 @@ map.on("load", async () => {
     map.addLayer({ id: "rivers", type: "line", source: "rivers", filter: ["==", ["get", "kind"], "buried"],
       layout: hidden,
       paint: { "line-color": "#1f5fae", "line-width": rw(1.6, 2.6, 5), "line-dasharray": [2.2, 1.3] } }, "c-hi");
+    await addLikely(rw, hidden);
     showLayerRow("rivers-wrap");
     if (params.get("rivers") === "1") { document.getElementById("rivers").checked = true; setRivers(true); }
   } catch (e) { console.info("No buried creeks layer:", e.message); }
@@ -540,10 +544,27 @@ function setBike(on) {
 }
 document.getElementById("bike").addEventListener("change", e => { setBike(e.target.checked); layersChanged(); });
 
-const RIVER_LAYERS = ["rivers-shore", "rivers-casing", "rivers-surface", "rivers"];
+const RIVER_LAYERS = ["rivers-shore", "rivers-casing", "rivers-surface", "rivers", "likely-casing", "likely", "likely-pipe"];
+// Likely buried creeks (creeks.py): our own reading, so a different colour and dash from the historical lines.
+// "pipe" features are never seen; a tap on a historical creek reads the sewer beside it from them.
+async function addLikely(rw, hidden) {
+  try {
+    const r = await fetch(LIKELY);
+    if (!r.ok) throw new Error(r.status);
+    map.addSource("likely", { type: "geojson", data: await r.json() });
+    const drawn = ["!=", ["get", "kind"], "pipe"];
+    map.addLayer({ id: "likely-casing", type: "line", source: "likely", filter: drawn,
+      layout: hidden, paint: { "line-color": "#fff", "line-width": rw(2.6, 4, 7.5), "line-opacity": 0.75 } }, "rivers-casing");
+    map.addLayer({ id: "likely", type: "line", source: "likely", filter: drawn,
+      layout: hidden, paint: { "line-color": "#8a4fb0", "line-width": rw(1.3, 2.2, 4.2), "line-dasharray": [1, 1] } }, "rivers-casing");
+    map.addLayer({ id: "likely-pipe", type: "line", source: "likely", filter: ["==", ["get", "kind"], "pipe"],
+      layout: hidden, paint: { "line-width": 1, "line-opacity": 0 } }, "rivers-casing");
+    document.getElementById("lk-key").hidden = false;
+  } catch (e) { console.info("No likely creeks:", e.message); }
+}
 function setRivers(on) {
   if (!map.getLayer("rivers")) return;
-  for (const id of RIVER_LAYERS) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  for (const id of RIVER_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   document.getElementById("rv-legend").hidden = !on;
 }
 document.getElementById("rivers").addEventListener("change", e => { setRivers(e.target.checked); layersChanged(); });
@@ -825,12 +846,28 @@ function riverAt(point, radius) {
   if (!map.getLayer("rivers") || map.getLayoutProperty("rivers", "visibility") === "none") return null;
   const r = Math.min(radius, 14);
   const fs = map.queryRenderedFeatures([[point.x - r, point.y - r], [point.x + r, point.y + r]],
-    { layers: ["rivers", "rivers-surface", "rivers-shore"] });
+    { layers: ["rivers", "rivers-surface", "rivers-shore", "likely"].filter(id => map.getLayer(id)) });
   return fs.find(f => f.properties.kind === "buried") || fs[0] || null;
+}
+// The sewer within about 60 m of a tapped historical creek, if there is one.
+function pipeAt(point) {
+  if (!map.getLayer("likely-pipe")) return null;
+  const mpp = 156543.03 * Math.cos(map.getCenter().lat * Math.PI / 180) / 2 ** (map.getZoom() + 1);
+  for (const m of [20, 60]) {
+    const r = Math.min(Math.max(m / mpp, 4), 200);
+    const f = map.queryRenderedFeatures([[point.x - r, point.y - r], [point.x + r, point.y + r]], { layers: ["likely-pipe"] })[0];
+    if (f) return f.properties;
+  }
+  return null;
+}
+function pipeText(p) {
+  if (!p || !p.y0) return "";
+  return `A ${(p.mm / 1000).toFixed(1)} m sewer installed ${p.y0 === p.y1 ? p.y0 : `${p.y0}–${p.y1}`} follows it`;
 }
 // Two lines: what it is, then which historical maps it was traced from.
 function riverText(p) {
   if (p.kind === "shore1882") return ["Lake Ontario shoreline, about 1882", ""];
+  if (p.kind === "mapped") return [`${p.name || "Creek"}, likely buried: on the ${p.map} map, gone from the surface today`, pipeText(p)];
   const what = p.kind === "surface" ? `${p.name || "Historical creek"}, still above ground here`
     : (p.name ? `${p.name}, buried` : "Buried creek");
   const ys = [p.first, p.last].filter(Boolean), lo = Math.min(...ys), hi = Math.max(...ys);
@@ -850,7 +887,8 @@ function show(e, radius) {
   }
   const rv = riverAt(e.point, radius);
   if (rv) {
-    const [line1, line2] = riverText(rv.properties);
+    let [line1, line2] = riverText(rv.properties);
+    if (rv.properties.kind === "buried") line2 = [line2, pipeText(pipeAt(e.point))].filter(Boolean).join(" · ");
     readout.textContent = line1;
     if (line2) { const sm = document.createElement("small"); sm.textContent = " " + line2 + "."; readout.append(sm); }
     readout.classList.add("on");
@@ -1189,7 +1227,7 @@ const pbGo = document.getElementById("pb-go");
 const PAPERS = { letter: [8.5, 11, "Letter"], a4: [8.27, 11.69, "A4"], tabloid: [11, 17, "11x17"], a3: [11.69, 16.54, "A3"], super: [13, 19, "13x19"] };
 const pbPaper = document.getElementById("pb-paper"), pbCW = document.getElementById("pb-cw"), pbCH = document.getElementById("pb-ch");
 let unit = "in";
-const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "terrain", "shale", "shale-tint", "shale-far", "sand-tint"]);
+const OUR_SOURCES = new Set(["contours", "hillshade", "bike", "rivers", "likely", "terrain", "shale", "shale-tint", "shale-far", "sand-tint"]);
 let paper = "letter", landscape = innerWidth > innerHeight, printing = false, lastURL = null;
 
 function glLimit() {
@@ -1253,6 +1291,7 @@ function credits(streets) {
   const c = ["Contours: NRCan HRDEM, 2023 lidar (parts of Mississauga 2015 and 2018), Open Government Licence – Canada"];
   if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto; City of Mississauga, under its Terms of Use (data.mississauga.ca)");
   if (on("rivers")) c.push("Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0");
+  if (on("likely")) c.push("Likely buried creeks (our reading): NRCan National Hydro Network, Open Government Licence – Canada; City of Toronto sewers, Open Government Licence – Toronto; City of Mississauga storm sewers");
   if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; NRCan Southern Ontario 3D model, Open Government Licence – Canada; a guide only`);
   if (on("sand-tint")) c.push("Sandy ground 3 to 12 m down: Ontario boreholes and well records, Open Government Licence – Ontario; a guide only");
   if (streets && Object.values(map.getStyle().sources).some(s => s.type === "vector" && !String(s.url || "").startsWith("pmtiles:")))
