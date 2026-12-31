@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sandy ground in Toronto, from the same open borehole records as shale.py. Makes the map's sand layer:
+"""Sandy ground in Toronto and Mississauga, from the same open borehole records as shale.py. Makes the map's sand layer:
 
   site/data/sand/tint.png    three bands as a picture (web mercator, bounds as in shale.py)
   site/data/sand/grid.json   what the card reads: the band, the share of sand and how many holes it rests on
@@ -87,15 +87,15 @@ def build():
     Q = np.stack(np.meshgrid(X0 + C / 2 + np.arange(NX) * C, Y1 - C / 2 - np.arange(NY) * C), -1).reshape(-1, 2)
     inside = shapely.contains_xy(area.buffer(60), *Q.T); p = np.full(NX * NY, np.nan); p[inside] = share(d, Q[inside]); p = p.reshape(NY, NX)
     ok = np.isfinite(p); p = np.where(ok, gaussian_filter(np.where(ok, p, 0), 1.6) / np.maximum(gaussian_filter(ok * 1., 1.6), 1e-9), np.nan)
-    b = band(p); n = inside.sum(); print("of the city: " + ", ".join(f"{k} {100 * (b == c).sum() / n:.0f}%" for c, k in ((3, "mostly sand"), (2, "mixed"), (1, "little sand"))))
+    b = band(p); n = inside.sum(); print("of the area covered: " + ", ".join(f"{k} {100 * (b == c).sum() / n:.0f}%" for c, k in ((3, "mostly sand"), (2, "mixed"), (1, "little sand"))))
     def cells(lng, lat):
         x, y = utm(*np.meshgrid(lng, lat)); j, i = ((x - X0) // C).astype(int), ((Y1 - y) // C).astype(int)
         return i.clip(0, NY - 1), j.clip(0, NX - 1), (i >= 0) & (i < NY) & (j >= 0) & (j < NX)
-    my = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)); w = 1500; h = round(w * (my(NORTH) - my(SOUTH)) / math.radians(EAST - WEST))
+    my = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)); w = round(1500 / .58 * (EAST - WEST)); h = round(w * (my(NORTH) - my(SOUTH)) / math.radians(EAST - WEST))
     i, j, on = cells(WEST + (np.arange(w) + .5) / w * (EAST - WEST), np.degrees(2 * np.arctan(np.exp(my(NORTH) - (np.arange(h) + .5) / h * (my(NORTH) - my(SOUTH)))) - np.pi / 2))
     c = np.where(on, b[i, j], 0); im = np.zeros((h, w, 4), "u1"); im[..., :3] = np.array([(0, 0, 0), *COLOURS])[c]; im[..., 3] = np.where(c > 0, 185, 0)
     os.makedirs(OUT, exist_ok=True); Image.fromarray(im).save(f"{OUT}/tint.png", optimize=True)
-    nx, ny = 960, 690; i, j, on = cells(WEST + (np.arange(nx) + .5) / nx * (EAST - WEST), NORTH - (np.arange(ny) + .5) / ny * (NORTH - SOUTH))
+    nx, ny = round(960 / .58 * (EAST - WEST)), round(690 / .31 * (NORTH - SOUTH)); i, j, on = cells(WEST + (np.arange(nx) + .5) / nx * (EAST - WEST), NORTH - (np.arange(ny) + .5) / ny * (NORTH - SOUTH))
     v = np.where(on & np.isfinite(p[i, j]), np.round(100 * np.nan_to_num(p[i, j])), 255).astype("u1")
     json.dump({"west": WEST, "south": SOUTH, "east": EAST, "north": NORTH, "nx": nx, "ny": ny, "from": TOP, "to": BOTTOM, "sandy": 100 * SANDY, "little": 100 * LITTLE,
                "share": base64.b64encode(gzip.compress(v.tobytes(), 9, mtime=0)).decode()}, open(f"{OUT}/grid.json", "w"), separators=(",", ":"))

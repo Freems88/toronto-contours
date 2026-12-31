@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Depth to shale in Toronto, from Ontario's open borehole records. Makes the map's shale layer:
+"""Depth to shale in Toronto and Mississauga, from Ontario's open borehole records. Makes the map's shale layer:
 
   site/data/shale/contours.json   lines every 5 m: m 'd' depth below grade, m 'e' height above sea level; k 2 fair, 1 rough;
                                   and areas, m 'u', where there isn't enough to go on
@@ -15,7 +15,7 @@
   python shale.py at LAT LNG      what the map says at a point, with and without the reports
 
 Sources (Open Government Licence - Ontario): the Ontario Borehole Database (1875-2012, mostly 1955-1971) and the
-province's well records. Open Government Licence - Canada: the ground (NRCan HRDEM) and the bedrock surface of NRCan's
+province's well records. Open Government Licence - Canada: the ground (NRCan HRDEM: 2023 lidar in Toronto, partly spring 2015 in Mississauga) and the bedrock surface of NRCan's
 Southern Ontario Surficial 3D Model (2024). Needs numpy, scipy, pandas, shapely, pyproj, contourpy, pillow, rasterio
 and inflate64 (environment.yml).
 
@@ -53,11 +53,15 @@ FEDERAL = ("https://ftp.maps.canada.ca/pub/nrcan_rncan/Topography_Topographie/So
            "Ontario_Surficial_Model.DXF.zip", 1455144310)      # the bedrock layer is the last file in it, from this byte on
 DEEP, MARGIN = 20, 5                                       # metres: see the end of the notes above
 DTM = "/vsicurl/https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/8_2-mosaic-1m-dtm.tif"
-X0, Y1, NX, NY, C = 608000, 4858000, 900, 660, 50          # the grid, UTM 17N, 50 m cells
+X0, Y1, NX, NY, C = 594000, 4858000, 1180, 900, 50        # the grid, UTM 17N, 50 m cells: has to hold every city below
 ROCK_WORDS = ["bedrock", "shale", "limestone", "sandstone", "dolomite", "rock"]
 ROCK_CODES = {str(c) for c in [*range(15, 23), 26, 36, 38, 41, 42, 45, 46, 47]}      # MAT1 in the well records
 BANDS, COLOURS = [5, 10, 20, 30], [(199, 223, 240), (139, 186, 222), (77, 142, 196), (33, 94, 153), (14, 52, 99)]
-WEST, SOUTH, EAST, NORTH = -79.66, 43.56, -79.08, 43.87    # the picture and the card's grid
+WEST, SOUTH, EAST, NORTH = -79.82, 43.47, -79.08, 43.87    # the picture and the card's grid
+# The cities covered: an outline each, {origin, scale, rings}. To add one: its outline in cities/, a line here, the grid and
+# the picture made wide enough (city() stops if they aren't), then fetch again for the ground and the federal surface.
+CITIES = {"Toronto": "site/data/search/city.json", "Mississauga": "cities/mississauga.json"}
+DEEP_IN = ["Toronto"]      # where the federal surface is used: Mississauga has only 9 holes to test it on, and it was right for 65%
 
 
 # --- fetch ------------------------------------------------------------------------------------------------------------
@@ -126,14 +130,34 @@ def deep(rock, Q, now):
 
 
 # --- the holes --------------------------------------------------------------------------------------------------------
-def city():
+def cities():
+    """Each city's outline, UTM 17N."""
     import shapely
     from pyproj import Transformer
-    c = json.load(open("site/data/search/city.json")); (ox, oy), k = c["origin"], c["scale"]
-    to = Transformer.from_crs(4326, 26917, always_xy=True).transform
-    rings = [shapely.Polygon(np.c_[to(*(np.array(r) / k + [ox, oy]).T)]).buffer(0) for r in c["rings"]]
-    out = rings[0]
-    for r in rings[1:]: out = out.symmetric_difference(r)
+    to = Transformer.from_crs(4326, 26917, always_xy=True).transform; found = {}
+    for name, path in CITIES.items():
+        c = json.load(open(path)); (ox, oy), k = c["origin"], c["scale"]; rings = [np.array(r) / k + [ox, oy] for r in c["rings"]]
+        w, s, e, n = *np.min([r.min(0) for r in rings], 0), *np.max([r.max(0) for r in rings], 0)
+        if w < WEST or s < SOUTH or e > EAST or n > NORTH: sys.exit(f"{name} runs past WEST, SOUTH, EAST, NORTH: make them wider")
+        out = shapely.Polygon()
+        for r in rings: out = out.symmetric_difference(shapely.Polygon(np.c_[to(*r.T)]).buffer(0))
+        x0, y0, x1, y1 = out.bounds
+        if x0 < X0 or x1 > X0 + NX * C or y0 < Y1 - NY * C or y1 > Y1: sys.exit(f"{name} runs past the grid: change X0, Y1, NX, NY")
+        found[name] = out
+    return found
+
+
+def city():
+    """Everything the map covers, as one shape. The outlines come from different sources, so slivers between them are closed."""
+    import shapely
+    return shapely.union_all(list(cities().values())).buffer(40).buffer(-40)
+
+
+def named(X, Y):
+    """The city each point is in ("" outside them all)."""
+    import shapely
+    out = np.full(len(X), "", dtype=object)
+    for name, shape in cities().items(): out[(out == "") & shapely.contains_xy(shape.buffer(60), X, Y)] = name
     return out
 
 
@@ -170,6 +194,7 @@ def reports():
 def load(use_reports=True):
     import pandas as pd, shapely
     area = city(); z = np.load(f"{B}/ground10.npy")
+    if z.shape != (NY * 5, NX * 5): sys.exit("The ground in build/shale is for another area: run fetch again")
     read = lambda t, **k: pd.read_csv(f"{B}/{t}.csv", low_memory=False, encoding_errors="replace", **k)
     def clip(d, x, y):
         d = d[(d[x] > X0) & (d[x] < X0 + NX * C) & (d[y] > Y1 - NY * C) & (d[y] < Y1)]
@@ -253,18 +278,21 @@ def model(rock, soil):
 def test():
     import pandas as pd
     rock, soil, *_ = load()
-    block = pd.factorize((rock.X // 500).astype(int) * 100003 + (rock.Y // 500).astype(int))[0]; miss, cls, far = [], [], []
+    block = pd.factorize((rock.X // 500).astype(int) * 100003 + (rock.Y // 500).astype(int))[0]; miss, cls, far, over = [], [], [], []; where = named(rock.X.values, rock.Y.values); at = []
     for seed in range(1, 6):                                 # five different splits: one alone moves "rough" by a metre or so
         fold = np.random.default_rng(seed).permutation(block.max() + 1)[block] % 8
         for k in range(8):
             h = fold == k; s, c = model(rock[~h & ~rock.bad], soil)(rock[h][["jx", "jy"]].values)
-            miss.append(np.abs(rock.e.values[h] - s)); cls.append(c); now = rock.now.values[h]
-            says = (c == 0) & np.isfinite(deep(rock[~h & ~rock.bad], rock[h][["X", "Y"]].values, now)) & ~rock.bad.values[h]; far.append((now - rock.e.values[h])[says])
-    far = np.concatenate(far)
-    miss, cls = np.concatenate(miss), np.concatenate(cls)
-    for c, name in ((2, "fair"), (1, "rough"), (0, "blank")):
-        m = miss[cls == c]; print(f"{name}: {len(m) // 5} holes, half within {np.median(m):.1f} m, 8 in 10 within {np.quantile(m, .8):.1f} m")
-    print(f"over {DEEP} m: {len(far) // 5} holes, {100 * (far > DEEP).mean():.0f}% were, {100 * (far > DEEP - 3).mean():.0f}% over {DEEP - 3} m")
+            miss.append(np.abs(rock.e.values[h] - s)); cls.append(c); at.append(where[h]); now = rock.now.values[h]
+            says = (c == 0) & np.isfinite(deep(rock[~h & ~rock.bad], rock[h][["X", "Y"]].values, now)) & ~rock.bad.values[h]; far.append((now - rock.e.values[h])[says]); over.append(where[h][says])
+    far, over, miss, cls, at = map(np.concatenate, (far, over, miss, cls, at))
+    for place in CITIES:
+        print(place)
+        for c, name in ((2, "fair"), (1, "rough"), (0, "blank")):
+            m = miss[(cls == c) & (at == place)]
+            if len(m): print(f"  {name}: {len(m) // 5} holes, half within {np.median(m):.1f} m, 8 in 10 within {np.quantile(m, .8):.1f} m")
+        m = far[over == place]
+        if len(m): print(f"  over {DEEP} m: {len(m) // 5} holes, {100 * (m > DEEP).mean():.0f}% were, {100 * (m > DEEP - 3).mean():.0f}% over {DEEP - 3} m")
 
 
 # --- build ------------------------------------------------------------------------------------------------------------
@@ -294,9 +322,10 @@ def build():
     ground = np.nanmean(np.stack([z[i::5, j::5] for i in range(5) for j in range(5)]), 0)
     depth = np.maximum(smooth(ground, 1.2) - top, 0)        # for lines and bands: the ground evened out over about 100 m
     far = np.full((NY, NX), np.nan); far[inside.reshape(NY, NX)] = deep(good, Q[inside], ground.reshape(-1)[inside])
-    far = np.where(mask & (cls == 0) & (uniform_filter(np.isfinite(far) * 1., 5) > .5), smooth(far, 1.6), np.nan)      # only where the map is blank
-    print(f"over {DEEP} m: {100 * np.isfinite(far[mask]).mean():.0f}%")
-    share = lambda c: 100 * (cls[mask] == c).mean(); print(f"fair {share(2):.0f}% of the city, rough {share(1):.0f}%")
+    where = named(*Q.T).reshape(NY, NX)
+    far = np.where(mask & np.isin(where, DEEP_IN) & (cls == 0) & (uniform_filter(np.isfinite(far) * 1., 5) > .5), smooth(far, 1.6), np.nan)      # only where the map is blank
+    for name in CITIES:
+        m = mask & (where == name); print(f"{name}: fair {100 * (cls[m] == 2).mean():.0f}%, rough {100 * (cls[m] == 1).mean():.0f}%, over {DEEP} m {100 * np.isfinite(far[m]).mean():.0f}%")
 
     feats = []
     def chaikin(p, n=3):
@@ -337,7 +366,7 @@ def build():
     def cells(lng, lat):
         x, y = utm(*np.meshgrid(lng, lat)); j, i = ((x - X0) // C).astype(int), ((Y1 - y) // C).astype(int)
         return i.clip(0, NY - 1), j.clip(0, NX - 1), (i >= 0) & (i < NY) & (j >= 0) & (j < NX)
-    my = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)); w = 1500; h = round(w * (my(NORTH) - my(SOUTH)) / math.radians(EAST - WEST))
+    my = lambda lat: math.log(math.tan(math.pi / 4 + math.radians(lat) / 2)); w = round(1500 / .58 * (EAST - WEST)); h = round(w * (my(NORTH) - my(SOUTH)) / math.radians(EAST - WEST))
     i, j, ok = cells(WEST + (np.arange(w) + .5) / w * (EAST - WEST), np.degrees(2 * np.arctan(np.exp(my(NORTH) - (np.arange(h) + .5) / h * (my(NORTH) - my(SOUTH)))) - np.pi / 2))
     c = np.where(ok, cls[i, j], 0); im = np.zeros((h, w, 4), "u1"); im[..., :3] = np.array(COLOURS)[np.digitize(np.nan_to_num(depth[i, j]), BANDS)]
     im[..., 3] = np.choose(c, [0, 95, 190]); Image.fromarray(im).save(f"{OUT}/tint.png", optimize=True)
@@ -348,10 +377,11 @@ def build():
         t = tl[l]; t = t[np.isfinite(t)]; rows.append((min(len(l), 254), 100 * len(t) / len(l) if l else 255, min(np.median(t) * 4, 254) if len(t) >= 3 else 255))
     v[:3, inside] = np.array(rows).T; sd = soil.depth.values
     v[3, inside] = [min(np.sort(sd[l])[-2] * 2, 254) if len(l) > 1 else 255 for l in cKDTree(soil[["X", "Y"]].values).query_ball_point(at, 250)]
-    nx, ny = 960, 690; i, j, ok = cells(WEST + (np.arange(nx) + .5) / nx * (EAST - WEST), NORTH - (np.arange(ny) + .5) / ny * (NORTH - SOUTH))
+    nx, ny = round(960 / .58 * (EAST - WEST)), round(690 / .31 * (NORTH - SOUTH)); i, j, ok = cells(WEST + (np.arange(nx) + .5) / nx * (EAST - WEST), NORTH - (np.arange(ny) + .5) / ny * (NORTH - SOUTH))
     pack = lambda a, t: base64.b64encode(gzip.compress(a.astype(t).tobytes(), 9, mtime=0)).decode(); in_ = ok & mask[i, j]; c = cls[i, j]
     grid = {"west": WEST, "south": SOUTH, "east": EAST, "north": NORTH, "nx": nx, "ny": ny, "reports": used,
-            "top": pack(np.where(in_ & (c > 0), np.round(np.nan_to_num(top[i, j]) * 10), 0), "<i2"), "cls": pack(np.where(in_, c, 0), "u1")}
+            "top": pack(np.where(in_ & (c > 0), np.round(np.nan_to_num(top[i, j]) * 10), 0), "<i2"), "cls": pack(np.where(in_, c, 255), "u1")}     # 255: outside the cities
+    grid["depth"] = pack(np.where(in_ & (c > 0), np.round(np.nan_to_num(ground - top)[i, j] * 2).clip(0, 254), 255), "u1")     # half metres
     grid["deep"] = pack(np.where(in_, np.round(np.nan_to_num(far[i, j])).clip(0, 254), 0), "u1")     # the federal depth; 0 where the map doesn't use it
     for name, a in zip(("logs", "till", "tilltop", "soil"), v): grid[name] = pack(np.where(in_, np.round(a.reshape(NY, NX)[i, j]), 255), "u1")
     dump(grid, "grid.json"); public = good[good.src != 2]     # never a hole from a site's own report

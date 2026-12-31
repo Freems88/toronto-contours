@@ -87,13 +87,15 @@ An optional layer (`?shale=depth`, or `?shale=asl`), off until someone turns it 
 shale is below today's ground or the height of the top of shale above sea level. Tap the map, or search a place, for the
 likely depth there, how sure it is and the nearest boreholes that found rock. `make shale` builds it; `shale.py` says how.
 
-- About 6,100 holes that reach rock carry the surface. Another 52,000 stop in soil.
-- **Tested** by hiding whole 500 m blocks of holes: in "fair" areas (solid lines, 13% of the city) 8 in 10 estimates are
-  within 2.2 m, a bit over 3 m when the nearest hole is over 250 m away. In "rough" areas (dashed, 11%) it's about 6 m.
-- Where the holes are too few, the map is left uncoloured with the words "shale probably over 20 m down" (63% of the city), from the bedrock surface of NRCan's
+- It covers Toronto and Mississauga. `CITIES` at the top of `shale.py` lists the outlines; its
+  comment says how to add a city. Mississauga's outline is Statistics Canada's (2021 census subdivisions, Statistics Canada Open Licence).
+- About 10,600 holes that reach rock carry the surface (4,400 in Mississauga). Another 58,000 stop in soil.
+- **Tested** by hiding whole 500 m blocks of holes: in "fair" areas (solid lines, 13% of Toronto and 42% of Mississauga) 8 in 10 estimates are
+  within 2.4 m, a bit over 3 m when the nearest hole is over 250 m away. In "rough" areas (dashed, 11% and 22%) it's about 6 m.
+- Where the holes are too few, the map is left uncoloured with the words "shale probably over 20 m down" (63% of Toronto), from the bedrock surface of NRCan's
   regional [Southern Ontario Surficial 3D Model](https://open.canada.ca/data/dataset/d9d3a8c5-b9a8-f90b-9a3c-a8f4d4027b95)
-  (OGL–Canada). In the same test it was right 85% of the time, though that model probably shares some of these boreholes. It
-  is too coarse for contours: half its depths there are within 6 m, but 1 in 5 are over 20 m out. The rest is hatched: not enough to go on.
+  (OGL–Canada). In the same test it was right 83% of the time, though that model probably shares some of these boreholes. It
+  is not used in Mississauga, where only 9 holes could test it and it was right for 65%. It is too coarse for contours: half its depths there are within 6 m, but 1 in 5 are over 20 m out. The rest is hatched: not enough to go on.
 - Boreholes from sites' own geotechnical reports can be added (`python shale.py check`, then `build`). They live in a private
   file, `build/shale/reports.csv`: the surface uses them, but nothing in this repository or on the map lists them. The top
   of `shale.py` has the columns and how far one site's holes are trusted. Within 500 m of a site with three or more
@@ -108,8 +110,8 @@ An optional layer (`?sand=1`), off until someone turns it on, in turn with shale
 12 m down is logged mainly as sand or gravel. `python sand.py build` makes it from the files `shale.py fetch` downloads; the top of
 `sand.py` says how.
 
-- About 22,200 holes cover those depths. **Tested** by hiding whole 500 m blocks: where the map says "mostly sand", 74% of spots
-  were over a third sand, against 36% across the city. Where it says "little sand", 90% were under a third.
+- About 27,400 holes cover those depths. **Tested** by hiding whole 500 m blocks: where the map says "mostly sand", 74% of spots
+  were over a third sand, against 30% everywhere. Where it says "little sand", 92% were under a third.
 - The ground changes from lot to lot, so read it as an area's character. **A guide only, not for design.**
 
 ## Bike routes by steepness

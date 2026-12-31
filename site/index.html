@@ -379,7 +379,7 @@ const map = new maplibregl.Map({
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
     '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a> · ' +
     'Shale and sand: <a href="https://data.ontario.ca/dataset/borehole">Ontario boreholes</a> and <a href="https://data.ontario.ca/dataset/well-records">well records</a>, ' +
-    '<a href="https://www.ontario.ca/page/open-government-licence-ontario">OGL–Ontario</a>, and <a href="https://open.canada.ca/data/dataset/d9d3a8c5-b9a8-f90b-9a3c-a8f4d4027b95">NRCan 3D model</a>, OGL–Canada' },
+    '<a href="https://www.ontario.ca/page/open-government-licence-ontario">OGL–Ontario</a>, and <a href="https://open.canada.ca/data/dataset/d9d3a8c5-b9a8-f90b-9a3c-a8f4d4027b95">NRCan 3D model</a>, OGL–Canada; Mississauga outline: Statistics Canada' },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 const geolocate = new maplibregl.GeolocateControl({ trackUserLocation: false });
@@ -559,7 +559,7 @@ async function unpack(s) {
 }
 function loadShale() {
   return shaleData ||= Promise.all([getJSON(SHALE + "grid.json"), getJSON(SHALE + "holes.json")]).then(async ([g, holes]) => {
-    for (const k of ["cls", "logs", "till", "tilltop", "soil", "deep"]) g[k] = await unpack(g[k]);
+    for (const k of ["cls", "logs", "till", "tilltop", "soil", "deep", "depth"]) g[k] = await unpack(g[k]);
     g.top = new Int16Array((await unpack(g.top)).buffer);
     return { g, holes };
   }).catch(e => { shaleData = null; throw e; });
@@ -663,22 +663,24 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !shaleCard
 // The card: likely depth here, how sure, and the nearest holes that found rock.
 async function shaleAt(ll, name = "Here", mark = true) {
   const seq = ++cardSeq;
-  let g, holes, ground, inside, sand;
-  try { [{ g, holes }, ground, inside, sand] = await Promise.all([loadShale(), heightAt(ll.lng, ll.lat), inCity(ll.lng, ll.lat), loadSand().catch(() => null)]); }
+  let g, holes, ground, onTerrain, sand;
+  try { [{ g, holes }, ground, onTerrain, sand] = await Promise.all([loadShale(), heightAt(ll.lng, ll.lat), inCity(ll.lng, ll.lat), loadSand().catch(() => null)]); }
   catch (e) { console.warn("Shale lookup failed:", e); if (seq === cardSeq) say("The ground here couldn't be looked up."); return; }
   if (seq !== cardSeq || !groundOn()) return;
   const out = document.getElementById("shale-out"), add = (text, cls, tag = "p") => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; out.append(e); return e; };
   out.replaceChildren(); add(name, "", "h2");
-  const i = Math.floor((g.north - ll.lat) / (g.north - g.south) * g.ny) * g.nx + Math.floor((ll.lng - g.west) / (g.east - g.west) * g.nx);
-  const z = ground + LAKE_M, c = inside ? g.cls[i] : 0, top = g.top[i] / 10, d = z - top;
+  const row = Math.floor((g.north - ll.lat) / (g.north - g.south) * g.ny), col = Math.floor((ll.lng - g.west) / (g.east - g.west) * g.nx), i = row * g.nx + col;
+  const inside = row >= 0 && row < g.ny && col >= 0 && col < g.nx && g.cls[i] !== 255;      // the cities shale.py covers
+  // The terrain tiles may not reach every city the shale does: there the depth is the grid's own, and the ground follows from it.
+  const c = inside ? g.cls[i] : 0, top = g.top[i] / 10, d = onTerrain ? ground + LAKE_M - top : g.depth[i] / 2, z = onTerrain ? ground + LAKE_M : c ? top + d : null;
   const near = holes.map(h => [Math.hypot((h[0] - ll.lng) * 80500, (h[1] - ll.lat) * 111130), h]).filter(h => h[0] < (c ? 600 : 1000)).sort((a, b) => a[0] - b[0]).slice(0, 5);
   let head, sure = "";
-  if (!inside) head = "Outside the city";
+  if (!inside) head = "Outside the area covered";
   else if (c) {
     head = d < 1.5 ? "Shale at or near the surface" : `About ${Math.round(d)} m to shale`;
     sure = c === 2 ? `Fair: in testing, 8 in 10 estimates like this were within about ${near[0]?.[0] < 200 ? 2 : 3} m.` : "Rough: in testing, 8 in 10 estimates like this were within about 6 m.";
   } else if (g.deep[i]) {
-    head = "Probably over 20 m to shale"; sure = "From a regional federal map, as too few holes nearby reach shale. In testing this was right 85% of the time.";
+    head = "Probably over 20 m to shale"; sure = "From a regional federal map, as too few holes nearby reach shale. In testing this was right 83% of the time.";
   } else { head = "Too few boreholes"; sure = "Not enough holes nearby reach shale to give a depth."; }
   const sd = inside && sand ? sandSays(sand, i) : null, SD = "3 to 12 m down";      // sand.py uses the same grid as shale.py
   if (sandOn() && inside) {                               // sand leads and shale follows
@@ -686,7 +688,7 @@ async function shaleAt(ll, name = "Here", mark = true) {
     add(`Shale: ${head.replace(/ to shale$/, " down").replace(/^Shale /, "").replace(/^[A-Z]/, m => m.toLowerCase())}.`); if (sd) [head, sure] = [`${sd[0]}, ${SD}`, sd[1]];
   } else { add(head, "big"); if (sure) add(sure); if (sd) add(`${sd[0]} ${SD}, as a rough guide.`); }
   if (inside) {
-    add(`Ground ${z.toFixed(1)} m above sea level` + (c ? `, top of shale about ${Math.round(top)} m.` : "."), "soft");
+    if (z !== null) add(`Ground ${z.toFixed(1)} m above sea level` + (c ? `, top of shale about ${Math.round(top)} m.` : "."), "soft");
     if (!c && g.deep[i]) add(`That map puts it near ${g.deep[i]} m. Half its depths were within 6 m in testing, but 1 in 5 were far out.`, "soft");
     if (!c && g.soil[i] !== 255 && g.soil[i] >= 12) add(`Holes within 250 m go down ${Math.round(g.soil[i] / 2)} m without logging shale.`);
     const n = g.logs[i], t = g.till[i], tt = g.tilltop[i];
@@ -695,6 +697,8 @@ async function shaleAt(ll, name = "Here", mark = true) {
       const tb = add("", "", "table"), row = (cells, tag) => { const r = tb.insertRow(); for (const x of cells) { const q = document.createElement(tag); q.textContent = x; r.append(q); } };
       row(["Nearest holes to reach rock", "Rock at", "Drilled"], "th");
       for (const [m, h] of near) row([`${Math.round(m)} m away`, `${h[2]} m`, h[3] || "not given"], "td");
+      const m3 = near.slice(0, 3).map(h => h[1][2]).sort((a, b) => a - b)[near.length > 2 ? 1 : 0];
+      if (c && Math.abs(m3 - d) > 3) add("Those depths are from the ground when each hole was drilled. It may have been dug out or filled since, or slope between here and there.", "soft");
     } else if (c) add("From boreholes in nearby sites' own reports, which aren't listed here.", "soft");
     add("A guide only, not for design. A site still needs its own boreholes.", "soft");
   }
