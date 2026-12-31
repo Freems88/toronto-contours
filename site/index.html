@@ -276,7 +276,7 @@
   </div>
   <div id="layers-menu" class="layers-menu" role="group" aria-label="Map layers" hidden>
     <label class="layer-row" id="hs-wrap" hidden><span class="sw sw-hs" aria-hidden="true"></span><span class="txt">Hillshade<small>Shaded relief under the lines</small></span><input type="checkbox" role="switch" id="hs" checked></label>
-    <label class="layer-row" id="bike-wrap" hidden><span class="sw sw-bike" aria-hidden="true"></span><span class="txt">Bike route steepness<small>Toronto's cycling network, coloured by grade</small></span><input type="checkbox" role="switch" id="bike"></label>
+    <label class="layer-row" id="bike-wrap" hidden><span class="sw sw-bike" aria-hidden="true"></span><span class="txt">Bike route steepness<small>Toronto and Mississauga routes, coloured by grade</small></span><input type="checkbox" role="switch" id="bike"></label>
     <label class="layer-row" id="terrain-wrap" hidden><span class="sw sw-3d" aria-hidden="true"></span><span class="txt">3D terrain<small>Tilted view, hills exaggerated</small></span><input type="checkbox" role="switch" id="terrain"></label>
     <div class="ex-row" id="ex-row" hidden>Height
       <div class="seg" role="group" aria-label="Height exaggeration">
@@ -290,7 +290,7 @@
     <label class="layer-row" id="sand-wrap" hidden><span class="sw sw-sand" aria-hidden="true"></span><span class="txt">Sandy ground<small>3 to 12 m down, from the same records; replaces shale</small></span><input type="checkbox" role="switch" id="sand"></label>
   </div>
   <div id="legend" hidden aria-label="Bike route steepness legend">
-    <div class="lg-title">Average grade of each ~50 m of the City cycling network</div>
+    <div class="lg-title">Average grade of each ~50 m of the cities' cycling networks</div>
     <div class="lg-row">
       <span><i style="background:#1a9850"></i>0–2%<em> flat</em></span>
       <span><i style="background:#91cf60"></i>2–4%<em> gentle</em></span>
@@ -374,7 +374,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true, customAttribution:
     'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar; parts of Mississauga 2015 and 2018), ' +
     '<a href="https://open.canada.ca/en/open-government-licence-canada">OGL–Canada</a> · ' +
-    'Mississauga addresses &amp; parks: <a href="https://data.mississauga.ca/">City of Mississauga</a>, ' +
+    'Mississauga addresses, parks &amp; bike routes: <a href="https://data.mississauga.ca/">City of Mississauga</a>, ' +
     '<a href="https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data">Terms of Use</a> · ' +
     'Toronto boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
     '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a> · ' +
@@ -1251,7 +1251,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !printBox.
 function credits(streets) {
   const on = id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none";
   const c = ["Contours: NRCan HRDEM, 2023 lidar (parts of Mississauga 2015 and 2018), Open Government Licence – Canada"];
-  if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto");
+  if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto; City of Mississauga, under its Terms of Use (data.mississauga.ca)");
   if (on("rivers")) c.push("Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0");
   if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; NRCan Southern Ontario 3D model, Open Government Licence – Canada; a guide only`);
   if (on("sand-tint")) c.push("Sandy ground 3 to 12 m down: Ontario boreholes and well records, Open Government Licence – Ontario; a guide only");

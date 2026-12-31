@@ -123,9 +123,16 @@ An optional layer (`?sand=1`), off until someone turns it on, in turn with shale
 
 ## Bike routes by steepness
 
-`make bike` (`python contours.py bike-grades`) takes the City of Toronto **Cycling Network**
-(Toronto Open Data, OGL–Toronto: 1,581 routes, 839 km) and colours it by grade, using the
-same smoothed 2023 DTM.
+`make bike` (`python contours.py bike-grades`) takes both cities' cycling networks and colours
+them by grade, using the same smoothed DTM and the same method:
+
+- **Toronto:** the City's **Cycling Network** (Toronto Open Data, OGL–Toronto: 1,581 routes, 839 km).
+- **Mississauga:** the City's **CyclingNetwork** layer ([open data](https://data.mississauga.ca/), under
+  its [Terms of Use](https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data):
+  681 routes, 465 km). Only built routes are shown (status "Existing" or "Existing - Upgrade");
+  the 555 proposed ones are left out, as are two on Eglinton that Toronto's file already has.
+
+How it works:
 
 - Each route gets a 2 m elevation profile, smoothed over 10 m and cut into pieces of
   about 50 m. `grade` is the average climb over each piece, and `max_grade` is the
@@ -142,10 +149,14 @@ same smoothed 2023 DTM.
   the embankment across the road as a steep hump (Bay, Yonge, Ellis, Eglinton E). The
   same test on the flipped profile, over spans up to 100 m, cuts those humps out. Each
   50 m piece uses whichever cleaned profile (with or without the hump cut) climbs less.
+- **Split bridges (Mississauga):** some of its routes are cut partway across a bridge
+  (Burnhamthorpe at the Credit River). Those routes are also profiled as part of the longer
+  line they belong to, and each piece again keeps the profile that climbs least.
 - Legend classes: 0–2 % flat, 2–4 % gentle, 4–6 % moderate, 6–9 % steep, 9 %+ very
   steep. These are common cycling-planning breakpoints, not an official City scale.
-- Result (Dec 2026): 76 % of the network is under 2 %, 1.3 % (11 km) is over 9 %.
-  The tiles are 3 MB.
+- Result (Dec 2026): in Toronto 77 % of the network is under 2 % and 0.8 % (6.4 km) is over 9 %;
+  in Mississauga 83 % is under 2 % and 0.3 % (1.4 km) is over 9 %, nearly all of it valley trails.
+  The tiles are 4.7 MB.
 
 Limitations: route lines are only as accurate as the City's drawing of them. Where a
 trail runs along the foot or edge of a steep bank, a few metres' offset can
@@ -268,7 +279,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 
 ## Known limitations
 
-- **Toronto-only layers:** bike routes and buried creeks don't cover Mississauga.
+- **Toronto-only layer:** buried creeks don't cover Mississauga.
 - **Lidar vintage:** the surface is spring 2023 in Toronto, and 2015 to 2023 in Mississauga (see above). Construction since then (new
   subdivisions, the Ontario Line, Port Lands re-naturalisation, the new Don mouth) isn't
   reflected.
@@ -294,7 +305,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 |---|---|
 | `contours.pmtiles` (z10–16) | **47.4 MB** |
 | `hillshade.pmtiles` (2 m, WebP, z11–16) | **31.3 MB** |
-| `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
+| `bike_grades.pmtiles` (cycling network by grade, z10–16) | **4.7 MB** |
 | `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
 | `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **10.6 MB** |
 | `search/` (place search index, 66 JSON files) | **13.4 MB** (5 MB gzipped); about 205 KB per first search |

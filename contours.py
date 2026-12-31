@@ -51,6 +51,8 @@ INTERSECTIONS_CSV = (
     "eb42b978-02ad-4528-a033-8bebb9360c57/download/centreline-intersection-4326.csv")
 # The same for Mississauga, from the City's open data (its Terms of Use are linked on the map).
 MISSISSAUGA_LAYERS = "https://services6.arcgis.com/hM5ymMLbxIyWTjn2/ArcGIS/rest/services"
+MISSISSAUGA_CYCLING = (MISSISSAUGA_LAYERS + "/CyclingNetwork/FeatureServer/0/query"
+                       "?where=1%3D1&outFields=Location,Status,Exist_Type,Jurisdictn&outSR=4326&f=geojson")
 TORONTO_BOUNDARY_ZIP = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/"
@@ -600,8 +602,54 @@ def _bridge_fill(z, step, window=BRIDGE_WINDOW_M, min_depth=BRIDGE_MIN_DEPTH_M):
     return out, bridged
 
 
+def cycling_network():
+    """Both cities' existing cycling routes, as name, type and one line per row."""
+    import geopandas as gpd
+    import pandas as pd
+    from shapely import line_merge
+
+    src_gpkg = BUILD / "cycling-network-2952.gpkg"
+    if not src_gpkg.exists():
+        print("downloading Cycling Network")
+        urllib.request.urlretrieve(CYCLING_NETWORK_GPKG, src_gpkg)
+    toronto = gpd.read_file(src_gpkg).to_crs(WORK_CRS)
+    toronto = toronto.rename(columns={"STREET_NAME": "name", "INFRA_HIGHORDER": "type"})
+
+    src_json = BUILD / "mississauga-cycling-network.geojson"
+    if not src_json.exists():
+        print("downloading Mississauga cycling network")
+        urllib.request.urlretrieve(MISSISSAUGA_CYCLING, src_json)
+    if json.loads(src_json.read_text(encoding="utf-8")).get("properties", {}).get("exceededTransferLimit"):
+        sys.exit("Mississauga cycling network: more routes than one request returns")
+    miss = gpd.read_file(src_json).to_crs(WORK_CRS)
+    # Built routes only ("Existing - Upgrade" is built, with a better facility planned).
+    # Two are Toronto's, on Eglinton, and already in its file.
+    miss = miss[miss.Status.isin(["Existing", "Existing - Upgrade"]) & (miss.Jurisdictn != "Toronto")]
+    miss = miss.rename(columns={"Exist_Type": "type"})
+    # "Connector (Culham Trail)" -> "Culham Trail connector"; "ORT 7" -> "Off-road trail 7"
+    miss["name"] = (miss.Location.fillna("").str.strip()
+                    .str.replace(r"^Connector \((.+)\)$", r"\1 connector", regex=True)
+                    .str.replace(r"^ORT (\d+)", r"Off-road trail \1", regex=True))
+    nets = []
+    for city, net in (("Toronto", toronto), ("Mississauga", miss)):
+        net = net[["name", "type", "geometry"]].assign(city=city).explode(index_parts=False)
+        nets.append(net[net.length > 5].assign(joined=None))
+    # Mississauga splits some routes partway across a bridge (Burnhamthorpe at the
+    # Credit). `joined` is the whole line a route is part of, where pieces of the same
+    # street or trail meet end to end, so bike_grades can see such a bridge whole.
+    m = nets[1].reset_index(drop=True)
+    for _, g in m.groupby(["name", "type"]):
+        whole = line_merge(g.union_all())
+        for line in getattr(whole, "geoms", [whole]):
+            part = g.index[g.within(line.buffer(0.1))]
+            if len(part) > 1:
+                m.loc[part, "joined"] = line
+    nets[1] = m
+    return pd.concat(nets, ignore_index=True)
+
+
 def bike_grades(args):
-    """Colour each piece of the City's cycling network by its average grade."""
+    """Colour each piece of the two cities' cycling networks by its average grade."""
     import geopandas as gpd
     import numpy as np
     import rasterio
@@ -610,18 +658,13 @@ def bike_grades(args):
 
     d = adir("city")
     dem_path = d / "dtm_smooth.tif"
-    src_gpkg = BUILD / "cycling-network-2952.gpkg"
-    if not src_gpkg.exists():
-        print("downloading Cycling Network")
-        urllib.request.urlretrieve(CYCLING_NETWORK_GPKG, src_gpkg)
-    net = gpd.read_file(src_gpkg).to_crs(WORK_CRS).explode(index_parts=False)
-    net = net[net.length > 5]
+    net = cycling_network()
     k = max(1, int(round(GRADE_PROFILE_SMOOTH_M / GRADE_STEP_M)))
     kernel = np.ones(k) / k
     rows = []
     with rasterio.open(dem_path) as dem:
-        for _, r in net.iterrows():
-            line = r.geometry
+        def clean_profiles(line):
+            """Sample a line: distances, points, and its two cleaned (heights, bridged) profiles."""
             L = line.length
             s = np.append(np.arange(0, L, GRADE_STEP_M), L)
             pts = [line.interpolate(v) for v in s]
@@ -639,7 +682,7 @@ def bike_grades(args):
             z = np.array([v[0] for v in dem.sample(xy)], float)
             valid = z > -1000
             if valid[len(pre):len(pre) + len(pts)].sum() < 2:
-                continue
+                return s, pts, []
             idx = np.arange(len(z))
             z = np.interp(idx, idx[valid], z[valid])
             # Two clean-ups of the bare-earth profile:
@@ -663,6 +706,22 @@ def bike_grades(args):
                     zp = np.pad(zf, (k // 2, k - 1 - k // 2), mode="edge")
                     zf = np.convolve(zp, kernel, mode="valid")
                 profiles.append((zf, br))
+            return s, pts, profiles
+
+        joined = {}
+        for _, r in net.iterrows():
+            line = r.geometry
+            L = line.length
+            s, pts, profiles = clean_profiles(line)
+            if not profiles:
+                continue
+            if r.joined is not None:
+                # Same route seen as part of a longer line; one more pair of candidates.
+                if r.joined.wkb not in joined:
+                    joined[r.joined.wkb] = clean_profiles(r.joined)
+                sj, _, pj = joined[r.joined.wkb]
+                at = np.array([r.joined.project(p) for p in pts])
+                profiles = profiles + [(np.interp(at, sj, zf), np.interp(at, sj, br) > 0.5) for zf, br in pj]
             npieces = max(1, int(round(L / GRADE_PIECE_M)))
             edges = np.linspace(0, L, npieces + 1)
             for a, b in zip(edges[:-1], edges[1:]):
@@ -679,8 +738,9 @@ def bike_grades(args):
                     "max_grade": round(100 * steep, 1),
                     "up": 1 if zb > za else 0,      # 1 = uphill in line direction
                     "bridge": int(bridged[sel].any()),
-                    "name": r.get("STREET_NAME") or "",
-                    "type": r.get("INFRA_HIGHORDER") or "",
+                    "name": r["name"] or "",
+                    "type": r["type"] or "",
+                    "city": r["city"],
                     "geometry": substring(line, a, b),
                 })
     out = gpd.GeoDataFrame(rows, crs=WORK_CRS).to_crs(4326)
@@ -691,16 +751,17 @@ def bike_grades(args):
     pm = d / "bike_grades.pmtiles"
     run(["tippecanoe", "-q", "-f", "-o", pm, "-l", "bike", "-Z", 10, "-z", 16,
          "-T", "grade:float", "-T", "max_grade:float", "-T", "up:int", "-T", "bridge:int",
-         "--no-feature-limit", "--no-tile-size-limit", "--buffer=8",
-         "-n", "Toronto cycling network gradients", fgb])
-    km = out.to_crs(WORK_CRS).length
+         "--no-feature-limit", "--no-tile-size-limit", "--buffer=8", "-x", "city",
+         "-n", "Toronto and Mississauga cycling network gradients", fgb])
     bins = [0, 2, 4, 6, 9, 999]
-    hist = {f"{lo}-{hi}%": round(float(km[(out.grade >= lo) & (out.grade < hi)].sum() / 1000), 1)
-            for lo, hi in zip(bins[:-1], bins[1:])}
-    print(json.dumps({"pieces": len(out), "km": round(float(km.sum() / 1000), 1),
-                      "km_by_grade": hist,
-                      "bridged_pieces": int(out.bridge.sum()),
-                      "pmtiles_mb": round(pm.stat().st_size / 1e6, 2)}, indent=2))
+    stats = {}
+    for city, g in out.to_crs(WORK_CRS).groupby("city"):
+        km = g.length / 1000
+        stats[city] = {"pieces": len(g), "km": round(float(km.sum()), 1),
+                       "km_by_grade": {f"{lo}-{hi}%": round(float(km[(g.grade >= lo) & (g.grade < hi)].sum()), 1)
+                                       for lo, hi in zip(bins[:-1], bins[1:])},
+                       "bridged_pieces": int(g.bridge.sum())}
+    print(json.dumps({**stats, "pmtiles_mb": round(pm.stat().st_size / 1e6, 2)}, indent=2))
 
 
 # --- Smoothing comparison crops -------------------------------------------
