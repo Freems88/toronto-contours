@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Toronto contours, every metre</title>
-<meta name="description" content="A zoomable 1 m contour map of the City of Toronto, made from open 2023 lidar data.">
+<meta name="description" content="A zoomable 1 m contour map of Toronto and Mississauga, made from open lidar data.">
 <meta name="theme-color" content="#f4f1ea">
 <!-- Shareable previews (Bluesky, Mastodon, iMessage…). Set SITE_URL in og:url / og:image when deploying. -->
 <meta property="og:type" content="website">
 <meta property="og:title" content="Toronto contours, every metre">
-<meta property="og:description" content="Every 1 m of elevation in the City of Toronto, from open lidar. Find the ravines, the old Lake Iroquois shoreline and your own street.">
+<meta property="og:description" content="Every 1 m of elevation in Toronto and Mississauga, from open lidar. Find the ravines, the old Lake Iroquois shoreline and your own street.">
 <meta property="og:image" content="https://contours.nestforge.ca/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -194,7 +194,7 @@
   </button>
   </div>
   </div>
-  <p class="sr-only">This map shows the height of the ground across Toronto as contour lines. To hear the height of a place, use the
+  <p class="sr-only">This map shows the height of the ground across Toronto and Mississauga as contour lines. To hear the height of a place, use the
     Find a place button and type an address, a street corner such as Bloor and Christie, or a place name. You can also move into the map
     and pan with the arrow keys: after each move, the height at the centre of the map is read out.</p>
   <div class="row">
@@ -270,13 +270,13 @@
       <details class="mb-how"><summary>How it's worked out</summary>
         <p>It counts everything above a smooth surface stretched across your outline, like a lid resting on the ground around the hill, as if the hill weren't there. That handles hills on sloping ground.</p>
         <p>The flat-base number measures from a level floor at the outline's lowest point instead, so it also counts the slope under the hill.</p>
-        <p>Heights come from a ~7 m grid of the 2023 lidar. Nobody can see the old ground under the fill, so treat it as a good guess.</p>
+        <p>Heights come from a ~7 m grid of the lidar. Nobody can see the old ground under the fill, so treat it as a good guess.</p>
       </details>
     </div>
   </div>
   <div id="layers-menu" class="layers-menu" role="group" aria-label="Map layers" hidden>
     <label class="layer-row" id="hs-wrap" hidden><span class="sw sw-hs" aria-hidden="true"></span><span class="txt">Hillshade<small>Shaded relief under the lines</small></span><input type="checkbox" role="switch" id="hs" checked></label>
-    <label class="layer-row" id="bike-wrap" hidden><span class="sw sw-bike" aria-hidden="true"></span><span class="txt">Bike route steepness<small>City cycling network, coloured by grade</small></span><input type="checkbox" role="switch" id="bike"></label>
+    <label class="layer-row" id="bike-wrap" hidden><span class="sw sw-bike" aria-hidden="true"></span><span class="txt">Bike route steepness<small>Toronto's cycling network, coloured by grade</small></span><input type="checkbox" role="switch" id="bike"></label>
     <label class="layer-row" id="terrain-wrap" hidden><span class="sw sw-3d" aria-hidden="true"></span><span class="txt">3D terrain<small>Tilted view, hills exaggerated</small></span><input type="checkbox" role="switch" id="terrain"></label>
     <div class="ex-row" id="ex-row" hidden>Height
       <div class="seg" role="group" aria-label="Height exaggeration">
@@ -285,7 +285,7 @@
         <button type="button" data-ex="5" aria-pressed="false">5×</button>
       </div>
     </div>
-    <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers" aria-hidden="true"></span><span class="txt">Buried creeks<small>Lost rivers and the 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
+    <label class="layer-row" id="rivers-wrap" hidden><span class="sw sw-rivers" aria-hidden="true"></span><span class="txt">Buried creeks<small>Toronto's lost rivers and 1882 shoreline</small></span><input type="checkbox" role="switch" id="rivers"></label>
     <label class="layer-row" id="shale-wrap" hidden><span class="sw sw-shale" aria-hidden="true"></span><span class="txt">Depth to shale<small>From open borehole records; tap for a depth</small></span><input type="checkbox" role="switch" id="shale"></label>
     <label class="layer-row" id="sand-wrap" hidden><span class="sw sw-sand" aria-hidden="true"></span><span class="txt">Sandy ground<small>3 to 12 m down, from the same records; replaces shale</small></span><input type="checkbox" role="switch" id="sand"></label>
   </div>
@@ -372,9 +372,11 @@ const map = new maplibregl.Map({
   maxPitch: 75,
   hash: "map",                       // #map=zoom/lat/lng for shareable links
   attributionControl: { compact: true, customAttribution:
-    'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar), ' +
+    'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar; parts of Mississauga 2015 and 2018), ' +
     '<a href="https://open.canada.ca/en/open-government-licence-canada">OGL–Canada</a> · ' +
-    'Boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
+    'Mississauga addresses &amp; parks: <a href="https://data.mississauga.ca/">City of Mississauga</a>, ' +
+    '<a href="https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data">Terms of Use</a> · ' +
+    'Toronto boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
     '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a> · ' +
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
     '<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a> · ' +
@@ -881,7 +883,7 @@ function demTile(x, y) {
   const k = x + "/" + y;
   if (!demTiles.has(k)) demTiles.set(k, (async () => {
     const t = await terrainPM().getZxy(DEM_Z, x, y);
-    if (!t) return null;                   // no tile: outside the city, height 0
+    if (!t) return null;                   // no tile: outside the map, height 0
     const bmp = await createImageBitmap(new Blob([t.data], { type: "image/webp" }),
                                         { colorSpaceConversion: "none", premultiplyAlpha: "none" });
     const c = document.createElement("canvas"); c.width = c.height = DEM_T;
@@ -919,20 +921,21 @@ async function slopeAt(lng, lat) {
   return { grade, down: DIRS[Math.round(down / 45) % 8] };
 }
 let cityPromise = null;
+// Is a point on the map, in Toronto or Mississauga?
 async function inCity(lng, lat) {
   let city;
   try { city = await (cityPromise ||= fetch(SEARCH + "city.json").then(r => r.json())); }
   catch (e) { cityPromise = null; return true; }
   const [ox, oy] = city.origin, k = city.scale, x = (lng - ox) * k, y = (lat - oy) * k;
   let inside = false;
-  for (const r of city.rings)
+  for (const r of city.cover || city.rings)      // rings is Toronto alone
     for (let i = 0, j = r.length - 1; i < r.length; j = i++)
       if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) inside = !inside;
   return inside;
 }
 // Plain-language height: "about 112 metres above sea level, 37 metres above Lake Ontario".
 async function heightWords(ll, short = false) {
-  if (!(await inCity(ll.lng, ll.lat))) return { text: "Outside the City of Toronto, which this map covers.", visible: "Outside Toronto" };
+  if (!(await inCity(ll.lng, ll.lat))) return { text: "Outside Toronto and Mississauga, which this map covers.", visible: "Outside the map" };
   const h = await heightAt(ll.lng, ll.lat);
   if (h < 0.5) return { text: "At lake level, on Lake Ontario or right at the shore.", visible: "Lake level, 75 m" };
   const asl = Math.round(h + LAKE_M), above = Math.round(h);
@@ -970,7 +973,7 @@ async function describe(ll, prefix = "", { visibleLabel = null, short = false } 
 // map has keyboard focus a crosshair marks the centre, and after each move the
 // height there is shown and read out.
 const canvas = map.getCanvas();
-canvas.setAttribute("aria-label", "Contour map of Toronto. Arrow keys pan, plus and minus zoom. " +
+canvas.setAttribute("aria-label", "Contour map of Toronto and Mississauga. Arrow keys pan, plus and minus zoom. " +
   "After each move the height at the centre is read out.");
 canvas.setAttribute("aria-roledescription", "map");
 let kbdMap = false;
@@ -998,10 +1001,10 @@ geolocate.on("geolocate", p =>
   describe({ lng: p.coords.longitude, lat: p.coords.latitude }, "You are here.", { visibleLabel: "You" }));
 
 // ---- Place search -------------------------------------------------------------
-// A static index built from City of Toronto address points and intersections
+// A static index built from both cities' address points and intersections
 // (contours.py search-index): no geocoding service, no key, nothing sent anywhere.
-// index.json (~115 KB) loads when the search first opens; each search then reads
-// one ~50 KB shard with the house numbers and corners of the matching streets.
+// index.json (~135 KB) loads when the search first opens; each search then reads
+// one ~70 KB shard with the house numbers and corners of the matching streets.
 const SEARCH = DATA_BASE + "search/";
 const searchBtn = document.getElementById("search-btn");
 const searchBox = document.getElementById("search-box");
@@ -1010,7 +1013,7 @@ const resultsEl = document.getElementById("search-results");
 let searchIndex = null, indexPromise = null, streetNorm = null, placeNorm = null;
 const shards = new Map();
 const ABBR = { street: "st", avenue: "ave", av: "ave", road: "rd", drive: "dr", boulevard: "blvd", crescent: "cres", court: "crt",
-  place: "pl", square: "sq", terrace: "ter", gardens: "gdns", trail: "trl", circle: "crcl", heights: "hts", parkway: "pkwy",
+  place: "pl", square: "sq", terrace: "ter", gardens: "gdns", trail: "trl", circle: "crcl", cir: "crcl", pky: "pkwy", terr: "ter", heights: "hts", parkway: "pkwy",
   grove: "grv", gate: "gt", west: "w", east: "e", north: "n", south: "s", saint: "st", mount: "mt" };
 const norm = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’.]/g, "").replace(/[^a-z0-9]+/g, " ")
   .trim().split(" ").filter(Boolean).map(w => ABBR[w] || w);
@@ -1081,6 +1084,7 @@ async function runSearch(text) {
       if (i != null) results.push({ label: `${st.a[i]} ${ix.streets[id]}`, kind: hit != null ? "address" : `nearest to ${num}`,
                                     ll: toLL(st.a[i + 1], st.a[i + 2]), zoom: 17 });
     }
+    results.sort((p, q) => (q.kind === "address") - (p.kind === "address"));   // an exact address beats a near one, in either city
   }
   if (!results.length || (!addr && corner.length < 2)) {
     // Places and whole streets.
@@ -1246,7 +1250,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !printBox.
 
 function credits(streets) {
   const on = id => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none";
-  const c = ["Contours: NRCan HRDEM, 2023 lidar, Open Government Licence – Canada"];
+  const c = ["Contours: NRCan HRDEM, 2023 lidar (parts of Mississauga 2015 and 2018), Open Government Licence – Canada"];
   if (on("bike")) c.push("Bike routes: City of Toronto, Open Government Licence – Toronto");
   if (on("rivers")) c.push("Buried creeks: Lost Rivers / U of T Map & Data Library, CC BY-NC-SA 4.0");
   if (on("shale-fair")) c.push(`Shale ${shaleMode === "d" ? "depth below grade" : "height above sea level"}: Ontario boreholes and well records, Open Government Licence – Ontario; NRCan Southern Ontario 3D model, Open Government Licence – Canada; a guide only`);

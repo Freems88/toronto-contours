@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Toronto 1 m contour map pipeline.
+"""Toronto and Mississauga 1 m contour map pipeline.
 
 Builds contour vector tiles (PMTiles) and an optional hillshade from the
-NRCan HRDEM 1 m DTM mosaic, clipped to the City of Toronto.
+NRCan HRDEM 1 m DTM mosaic, clipped to the cities of Toronto and Mississauga.
 
 Every step reads the previous step's file and writes its own, so `make` (or
 `python contours.py all`) rebuilds everything from scratch.
 
     python contours.py all --area test      # Christie Pits to the Humber
-    python contours.py all --area city      # whole city
+    python contours.py all --area border    # both sides of the city line, and a survey seam
+    python contours.py all --area city      # everything: Toronto and Mississauga
     python contours.py smoothing-crops      # before/after PNGs for picking sigma
 """
 from __future__ import annotations
@@ -48,14 +49,21 @@ INTERSECTIONS_CSV = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "2c83f641-7808-49ba-b80f-7011851d4e27/resource/"
     "eb42b978-02ad-4528-a033-8bebb9360c57/download/centreline-intersection-4326.csv")
+# The same for Mississauga, from the City's open data (its Terms of Use are linked on the map).
+MISSISSAUGA_LAYERS = "https://services6.arcgis.com/hM5ymMLbxIyWTjn2/ArcGIS/rest/services"
 TORONTO_BOUNDARY_ZIP = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/"
     "41bf97f0-da1a-46a9-ac25-5ce0078d6760/download/toronto-boundary-wgs84.zip")
+# Mississauga's limit (CSD 3521005), 2021 Census digital boundary file. It runs a
+# little way into the lake, where everything is masked as water anyway.
+MISSISSAUGA_BOUNDARY = (
+    "https://geo.statcan.gc.ca/geo_wa/rest/services/2021/Digital_boundary_files/MapServer/9/query"
+    "?where=CSDUID%3D%273521005%27&outFields=CSDUID,CSDNAME&outSR=4326&f=geojson")
 
 # --- Settings ---------------------------------------------------------------
 WORK_CRS = "EPSG:2952"        # NAD83(CSRS) / MTM zone 10: Toronto's own grid
-CLIP_BUFFER_M = 100           # buffer around the city boundary
+CLIP_BUFFER_M = 100           # buffer around the two cities' outer boundary
 WATER_MAX_M = 75.4            # below this = Lake Ontario / harbour surface (~75.0 m CGVD2013)
 SIGMA_M = float(os.environ.get("SIGMA", 2.0))   # Gaussian sigma in metres (0 = none)
 SIMPLIFY_M = 0.5              # Douglas-Peucker tolerance before tiling
@@ -65,8 +73,9 @@ HILLSHADE_RES_M = 2.0
 HILLSHADE_MAXZOOM = 16
 
 AREAS = {
-    # lon/lat bboxes, intersected with the city boundary
+    # lon/lat bboxes, intersected with the two cities' boundary
     "test": (-79.505, 43.630, -79.400, 43.680),   # Humber to Christie Pits / Annex
+    "border": (-79.640, 43.610, -79.540, 43.660),  # Etobicoke Creek, and where 2023 lidar meets 2015
     "city": None,
 }
 CROPS = {
@@ -112,11 +121,19 @@ def boundary(args):
     with zipfile.ZipFile(z) as zf:
         zf.extractall(d / "shp")
     shp = next((d / "shp").rglob("*.shp"))
-    city = gpd.read_file(shp).to_crs(WORK_CRS).union_all()
-    gpd.GeoDataFrame(geometry=[city], crs=WORK_CRS).to_crs(4326).to_file(
-        d / "toronto.geojson", driver="GeoJSON")
+    toronto = gpd.read_file(shp).to_crs(WORK_CRS).union_all()
+    m = d / "mississauga-statcan.geojson"
+    if not m.exists():
+        print("downloading Mississauga boundary")
+        urllib.request.urlretrieve(MISSISSAUGA_BOUNDARY, m)
+    mississauga = gpd.read_file(m).to_crs(WORK_CRS).union_all()
+    # The two files draw their shared line a few metres apart: close the slivers.
+    cover = toronto.union(mississauga).buffer(50).buffer(-50).union(toronto).union(mississauga)
+    for name, g in (("toronto", toronto), ("mississauga", mississauga), ("cover", cover)):
+        gpd.GeoDataFrame(geometry=[g], crs=WORK_CRS).to_crs(4326).to_file(
+            d / f"{name}.geojson", driver="GeoJSON")
     for area, bb in AREAS.items():
-        clip = city.buffer(CLIP_BUFFER_M)
+        clip = cover.buffer(CLIP_BUFFER_M)
         if bb:
             b = gpd.GeoSeries([box(*bb)], crs=4326).to_crs(WORK_CRS)[0]
             clip = clip.intersection(b)
@@ -126,10 +143,10 @@ def boundary(args):
 
 
 # --- 1. Fetch + mosaic ------------------------------------------------------
-def copy_blocks(clip_3979, dst_path: Path, threads=16):
+def copy_blocks(clip_3979, dst_path: Path, threads=32):
     """Download the 512x512 blocks of the HRDEM COG that intersect clip_3979.
 
-    The mosaic is a 500 km x 500 km Float32 COG; Toronto needs about 2.6 GB of it.
+    The mosaic is a 500 km x 500 km Float32 COG; the two cities need about 4 GB of it.
     Reading block by block means no byte is fetched twice and nothing outside
     the city (e.g. Lake Ontario) is fetched at all.
     """
@@ -287,7 +304,7 @@ def tiles(args):
          "-T", "elev:int", "-T", "is_5m:int", "-T", "is_10m:int",
          "--no-feature-limit", "--no-tile-size-limit",
          "--simplification=2", "--buffer=8", "-P",
-         "-n", "Toronto 1 m contours", "-N", "1 m contours from NRCan HRDEM 1 m DTM (OGL-Canada)",
+         "-n", "Toronto and Mississauga 1 m contours", "-N", "1 m contours from NRCan HRDEM 1 m DTM (OGL-Canada)",
          d / "contours.fgb"])
     report(args)
 
@@ -335,6 +352,14 @@ def hillshade(args):
     run(["gdalwarp", "-q", "-overwrite", "-tr", HILLSHADE_RES_M, HILLSHADE_RES_M,
          "-r", "average", "-co", "COMPRESS=ZSTD", "-co", "BIGTIFF=YES", "-co", "TILED=YES",
          d / "dtm.tif", dem2])
+    # Drop the lake, so the basemap's water shows instead of a grey slab out to the city limits.
+    import rasterio
+    with rasterio.open(dem2, "r+") as r:
+        for _, w in r.block_windows(1):
+            z = r.read(1, window=w)
+            if ((z != r.nodata) & (z < WATER_MAX_M)).any():
+                z[z < WATER_MAX_M] = r.nodata
+                r.write(z, 1, window=w)
     run(["gdaldem", "hillshade", "-q", "-multidirectional", "-z", 2,
          "-co", "COMPRESS=ZSTD", "-co", "BIGTIFF=YES", "-co", "TILED=YES", dem2, hs])
     # Alpha so the lake and outside-city are transparent; then web mercator tiles
@@ -377,9 +402,9 @@ def terrain(args):
     from PIL import Image
 
     d = adir("city")
-    if not (BUILD / "boundary" / "toronto.geojson").exists():
+    if not (BUILD / "boundary" / "cover.geojson").exists():
         boundary(args)
-    city = gpd.read_file(BUILD / "boundary" / "toronto.geojson").to_crs(3857)
+    city = gpd.read_file(BUILD / "boundary" / "cover.geojson").to_crs(3857)
     R = 20037508.342789244
     z, T = TERRAIN_MAXZOOM, TERRAIN_TILE
     res = 2 * R / (2 ** z * T)
@@ -842,6 +867,87 @@ SEARCH_SHARDS = 64
 Q_LON, Q_LAT = -79.70, 43.55          # coordinates stored as integer 1e-5 deg offsets
 
 
+def city_limits(args):
+    """site/data/search/city.json: Toronto's outline and the whole map's, for "which city is this"."""
+    import geopandas as gpd
+
+    if not (BUILD / "boundary" / "cover.geojson").exists():
+        boundary(args)
+
+    def rings(name):
+        g = gpd.read_file(BUILD / "boundary" / f"{name}.geojson").to_crs(WORK_CRS).union_all()
+        g = gpd.GeoSeries([g.simplify(25)], crs=WORK_CRS).to_crs(4326)[0]
+        return [[[round((x - Q_LON) * 1e5), round((y - Q_LAT) * 1e5)] for x, y in p.exterior.coords]
+                for p in getattr(g, "geoms", [g])]
+
+    out = ROOT / "site" / "data" / "search" / "city.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"origin": [Q_LON, Q_LAT], "scale": 1e5, "rings": rings("toronto"),
+                               "cover": rings("cover")}, separators=(",", ":")), encoding="utf-8")
+    print(f"city.json: {out.stat().st_size / 1e3:.0f} KB")
+
+
+MISS_SUFFIX = {"CIR": "Crcl", "PKY": "Pkwy", "TERR": "Ter", "TR": "Trl", "GROV": "Grv", "GATE": "Gt", "COMM": "Common",
+               "RDGE": "Ridge", "MANR": "Manor", "CROS": "Crossing"}      # the rest already match Toronto's
+
+
+def title_case(name):
+    """MCCRACKEN'S GLEN -> McCracken's Glen, O'NEIL -> O'Neil, BOB-O-LINK -> Bob-O-Link."""
+    import re
+
+    t = re.sub(r"[A-Z]+", lambda m: m[0].capitalize(), name.upper())
+    t = re.sub(r"\bMc([a-z])", lambda m: "Mc" + m[1].upper(), t)
+    return re.sub(r"'(S|T)\b", lambda m: m[0].lower(), t)
+
+
+def mississauga_layer(name, fields):
+    """Every feature of one of Mississauga's open data layers, kept in build/search/."""
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlencode
+
+    path = BUILD / "search" / f"mississauga-{name}.json"
+    if not path.exists():
+        print("downloading Mississauga", name)
+        base = f"{MISSISSAUGA_LAYERS}/{name}/FeatureServer/0/query?"
+
+        def get(**k):
+            with urllib.request.urlopen(base + urlencode({"where": "1=1", **k}), timeout=120) as r:
+                return json.load(r)
+        count = get(returnCountOnly="true", f="json")["count"]
+        with ThreadPoolExecutor(8) as ex:
+            pages = list(ex.map(lambda o: get(outFields=fields, outSR=4326, orderByFields="FID", resultOffset=o,
+                                              resultRecordCount=2000, f="geojson")["features"], range(0, count, 2000)))
+        rows = [[f["properties"], f["geometry"]["coordinates"][:2]] for p in pages for f in p]
+        if len(rows) != count:
+            sys.exit(f"Mississauga {name}: got {len(rows)} of {count} rows")
+        path.write_text(json.dumps(rows), encoding="utf-8")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def mississauga_places(streets, places):
+    """Add Mississauga's addresses and parks to streets and places; returns its corners as (street, street, lon, lat).
+
+    Its streets and parks end in ", Mississauga", as many names are also in Toronto."""
+    clean = lambda v: (v or "").strip()
+    known = {}                        # the City's own spelling -> ours
+    for p, (lon, lat) in mississauga_layer("Address", "STNO,STNAME,SUFFIX,DIRECTION"):
+        name, suffix, way = clean(p["STNAME"]), clean(p["SUFFIX"]), clean(p["DIRECTION"])
+        if not name or not clean(p["STNO"]):
+            continue
+        st = " ".join(x for x in (title_case(name), MISS_SUFFIX.get(suffix, suffix.capitalize()), way) if x) + ", Mississauga"
+        known[" ".join(x for x in (name, suffix, way) if x)] = st
+        streets.setdefault(st, {}).setdefault(clean(p["STNO"]).upper(), [lon, lat])
+    for p, (lon, lat) in mississauga_layer("City_Parks", "LANDMARKNA"):
+        name = clean(p["LANDMARKNA"])
+        if name and "TO BE NAMED" not in name and "YET NAMED" not in name:
+            places.setdefault(title_case(name) + ", Mississauga", []).append((lon, lat))
+    out = []
+    for p, (lon, lat) in mississauga_layer("StreetIntersectionNode", "INT_DESC"):
+        at = sorted({known[x.strip()] for x in clean(p["INT_DESC"]).split("/") if x.strip() in known})
+        out += [(a, b, lon, lat) for i, a in enumerate(at) for b in at[i + 1:]]
+    return out
+
+
 def search_index(args):
     import csv
     import statistics
@@ -873,6 +979,7 @@ def search_index(args):
             p = p.strip()
             if p and p != "None":
                 places.setdefault(p, []).append((lon, lat))
+    more = mississauga_places(streets, places)
     names = sorted(streets)
     sid = {s: i for i, s in enumerate(names)}
 
@@ -887,6 +994,10 @@ def search_index(args):
             for b in ids:
                 if a != b:
                     corners.setdefault(a, {}).setdefault(b, q(lon, lat))
+
+    for a, b, lon, lat in more:
+        corners.setdefault(sid[a], {}).setdefault(sid[b], q(lon, lat))
+        corners.setdefault(sid[b], {}).setdefault(sid[a], q(lon, lat))
 
     def natural(n):
         digits = "".join(ch for ch in n if ch.isdigit())
@@ -909,17 +1020,12 @@ def search_index(args):
     out.mkdir(parents=True, exist_ok=True)
     plc = sorted([p, *q(sum(x for x, _ in v) / len(v), sum(y for _, y in v) / len(v))]
                  for p, v in places.items())
-    if not (BUILD / "boundary" / "toronto.geojson").exists():
-        boundary(args)
-    city = gpd.read_file(BUILD / "boundary" / "toronto.geojson").to_crs(WORK_CRS).union_all()
-    city = gpd.GeoSeries([city.simplify(25)], crs=WORK_CRS).to_crs(4326)[0]
-    rings = [[q(x, y) for x, y in g.exterior.coords] for g in getattr(city, "geoms", [city])]
     idx = {"origin": [Q_LON, Q_LAT], "scale": 1e5, "shards": SEARCH_SHARDS,
            "streets": names,
            "places": [v for p in plc for v in p]}
     js = lambda o: json.dumps(o, separators=(",", ":"), ensure_ascii=False)
     (out / "index.json").write_text(js(idx), encoding="utf-8")
-    (out / "city.json").write_text(js({"origin": [Q_LON, Q_LAT], "scale": 1e5, "rings": rings}), encoding="utf-8")
+    city_limits(args)
     for k, sh in enumerate(shards):
         (out / f"{k}.json").write_text(js(sh), encoding="utf-8")
     total = sum(f.stat().st_size for f in out.iterdir())
@@ -942,7 +1048,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["boundary", "fetch", "smooth", "contour", "tiles",
-                                     "hillshade", "terrain", "report", "smoothing-crops", "bike-grades", "lost-rivers", "search-index", "all"])
+                                     "hillshade", "terrain", "report", "smoothing-crops", "bike-grades", "lost-rivers", "search-index", "city-limits", "all"])
     ap.add_argument("--area", default="test", choices=list(AREAS))
     ap.add_argument("--hillshade", action="store_true", help="also build hillshade in `all`")
     ap.add_argument("--keep-zxy", action="store_true", help="keep the z/x/y directory export")
@@ -950,7 +1056,7 @@ def main():
     args = ap.parse_args()
     fn = {"boundary": boundary, "fetch": fetch, "smooth": smooth, "contour": contour,
           "tiles": tiles, "hillshade": hillshade, "terrain": terrain, "report": report,
-          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades, "lost-rivers": lost_rivers, "search-index": search_index,
+          "smoothing-crops": smoothing_crops, "bike-grades": bike_grades, "lost-rivers": lost_rivers, "search-index": search_index, "city-limits": city_limits,
           "all": all_steps}[args.step]
     fn(args)
 
