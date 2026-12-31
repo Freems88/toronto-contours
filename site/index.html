@@ -195,7 +195,7 @@
   </div>
   </div>
   <p class="sr-only">This map shows the height of the ground across Toronto and Mississauga as contour lines. To hear the height of a place, use the
-    Find a place button and type a Toronto address, a street corner such as Bloor and Christie, or a place name. You can also move into the map
+    Find a place button and type an address, a street corner such as Bloor and Christie, or a place name. You can also move into the map
     and pan with the arrow keys: after each move, the height at the centre of the map is read out.</p>
   <div class="row">
     <div class="seg" role="group" aria-label="Contour interval">
@@ -374,6 +374,8 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true, customAttribution:
     'Elevation: <a href="https://open.canada.ca/data/en/dataset/957782bf-847c-4644-a757-e383c0057995">NRCan HRDEM</a> (2023 lidar; parts of Mississauga 2015 and 2018), ' +
     '<a href="https://open.canada.ca/en/open-government-licence-canada">OGL–Canada</a> · ' +
+    'Mississauga addresses &amp; parks: <a href="https://data.mississauga.ca/">City of Mississauga</a>, ' +
+    '<a href="https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data">Terms of Use</a> · ' +
     'Toronto boundary &amp; bike routes: <a href="https://open.toronto.ca/">City of Toronto</a>, ' +
     '<a href="https://open.toronto.ca/open-data-license/">OGL–Toronto</a> · ' +
     'Buried creeks: <a href="https://doi.org/10.5683/SP2/2AHETH">Lost Rivers / U of T Map &amp; Data Library</a>, ' +
@@ -995,10 +997,10 @@ geolocate.on("geolocate", p =>
   describe({ lng: p.coords.longitude, lat: p.coords.latitude }, "You are here.", { visibleLabel: "You" }));
 
 // ---- Place search -------------------------------------------------------------
-// A static index built from City of Toronto address points and intersections
+// A static index built from both cities' address points and intersections
 // (contours.py search-index): no geocoding service, no key, nothing sent anywhere.
-// index.json (~115 KB) loads when the search first opens; each search then reads
-// one ~50 KB shard with the house numbers and corners of the matching streets.
+// index.json (~135 KB) loads when the search first opens; each search then reads
+// one ~70 KB shard with the house numbers and corners of the matching streets.
 const SEARCH = DATA_BASE + "search/";
 const searchBtn = document.getElementById("search-btn");
 const searchBox = document.getElementById("search-box");
@@ -1007,7 +1009,7 @@ const resultsEl = document.getElementById("search-results");
 let searchIndex = null, indexPromise = null, streetNorm = null, placeNorm = null;
 const shards = new Map();
 const ABBR = { street: "st", avenue: "ave", av: "ave", road: "rd", drive: "dr", boulevard: "blvd", crescent: "cres", court: "crt",
-  place: "pl", square: "sq", terrace: "ter", gardens: "gdns", trail: "trl", circle: "crcl", heights: "hts", parkway: "pkwy",
+  place: "pl", square: "sq", terrace: "ter", gardens: "gdns", trail: "trl", circle: "crcl", cir: "crcl", pky: "pkwy", terr: "ter", heights: "hts", parkway: "pkwy",
   grove: "grv", gate: "gt", west: "w", east: "e", north: "n", south: "s", saint: "st", mount: "mt" };
 const norm = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’.]/g, "").replace(/[^a-z0-9]+/g, " ")
   .trim().split(" ").filter(Boolean).map(w => ABBR[w] || w);
@@ -1078,6 +1080,7 @@ async function runSearch(text) {
       if (i != null) results.push({ label: `${st.a[i]} ${ix.streets[id]}`, kind: hit != null ? "address" : `nearest to ${num}`,
                                     ll: toLL(st.a[i + 1], st.a[i + 2]), zoom: 17 });
     }
+    results.sort((p, q) => (q.kind === "address") - (p.kind === "address"));   // an exact address beats a near one, in either city
   }
   if (!results.length || (!addr && corner.length < 2)) {
     // Places and whole streets.

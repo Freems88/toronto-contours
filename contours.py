@@ -49,6 +49,8 @@ INTERSECTIONS_CSV = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "2c83f641-7808-49ba-b80f-7011851d4e27/resource/"
     "eb42b978-02ad-4528-a033-8bebb9360c57/download/centreline-intersection-4326.csv")
+# The same for Mississauga, from the City's open data (its Terms of Use are linked on the map).
+MISSISSAUGA_LAYERS = "https://services6.arcgis.com/hM5ymMLbxIyWTjn2/ArcGIS/rest/services"
 TORONTO_BOUNDARY_ZIP = (
     "https://ckan0.cf.opendata.inter.prod-toronto.ca/dataset/"
     "841fb820-46d0-46ac-8dcb-d20f27e57bcc/resource/"
@@ -885,6 +887,67 @@ def city_limits(args):
     print(f"city.json: {out.stat().st_size / 1e3:.0f} KB")
 
 
+MISS_SUFFIX = {"CIR": "Crcl", "PKY": "Pkwy", "TERR": "Ter", "TR": "Trl", "GROV": "Grv", "GATE": "Gt", "COMM": "Common",
+               "RDGE": "Ridge", "MANR": "Manor", "CROS": "Crossing"}      # the rest already match Toronto's
+
+
+def title_case(name):
+    """MCCRACKEN'S GLEN -> McCracken's Glen, O'NEIL -> O'Neil, BOB-O-LINK -> Bob-O-Link."""
+    import re
+
+    t = re.sub(r"[A-Z]+", lambda m: m[0].capitalize(), name.upper())
+    t = re.sub(r"\bMc([a-z])", lambda m: "Mc" + m[1].upper(), t)
+    return re.sub(r"'(S|T)\b", lambda m: m[0].lower(), t)
+
+
+def mississauga_layer(name, fields):
+    """Every feature of one of Mississauga's open data layers, kept in build/search/."""
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlencode
+
+    path = BUILD / "search" / f"mississauga-{name}.json"
+    if not path.exists():
+        print("downloading Mississauga", name)
+        base = f"{MISSISSAUGA_LAYERS}/{name}/FeatureServer/0/query?"
+
+        def get(**k):
+            with urllib.request.urlopen(base + urlencode({"where": "1=1", **k}), timeout=120) as r:
+                return json.load(r)
+        count = get(returnCountOnly="true", f="json")["count"]
+        with ThreadPoolExecutor(8) as ex:
+            pages = list(ex.map(lambda o: get(outFields=fields, outSR=4326, orderByFields="FID", resultOffset=o,
+                                              resultRecordCount=2000, f="geojson")["features"], range(0, count, 2000)))
+        rows = [[f["properties"], f["geometry"]["coordinates"][:2]] for p in pages for f in p]
+        if len(rows) != count:
+            sys.exit(f"Mississauga {name}: got {len(rows)} of {count} rows")
+        path.write_text(json.dumps(rows), encoding="utf-8")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def mississauga_places(streets, places):
+    """Add Mississauga's addresses and parks to streets and places; returns its corners as (street, street, lon, lat).
+
+    Its streets and parks end in ", Mississauga", as many names are also in Toronto."""
+    clean = lambda v: (v or "").strip()
+    known = {}                        # the City's own spelling -> ours
+    for p, (lon, lat) in mississauga_layer("Address", "STNO,STNAME,SUFFIX,DIRECTION"):
+        name, suffix, way = clean(p["STNAME"]), clean(p["SUFFIX"]), clean(p["DIRECTION"])
+        if not name or not clean(p["STNO"]):
+            continue
+        st = " ".join(x for x in (title_case(name), MISS_SUFFIX.get(suffix, suffix.capitalize()), way) if x) + ", Mississauga"
+        known[" ".join(x for x in (name, suffix, way) if x)] = st
+        streets.setdefault(st, {}).setdefault(clean(p["STNO"]).upper(), [lon, lat])
+    for p, (lon, lat) in mississauga_layer("City_Parks", "LANDMARKNA"):
+        name = clean(p["LANDMARKNA"])
+        if name and "TO BE NAMED" not in name and "YET NAMED" not in name:
+            places.setdefault(title_case(name) + ", Mississauga", []).append((lon, lat))
+    out = []
+    for p, (lon, lat) in mississauga_layer("StreetIntersectionNode", "INT_DESC"):
+        at = sorted({known[x.strip()] for x in clean(p["INT_DESC"]).split("/") if x.strip() in known})
+        out += [(a, b, lon, lat) for i, a in enumerate(at) for b in at[i + 1:]]
+    return out
+
+
 def search_index(args):
     import csv
     import statistics
@@ -916,6 +979,7 @@ def search_index(args):
             p = p.strip()
             if p and p != "None":
                 places.setdefault(p, []).append((lon, lat))
+    more = mississauga_places(streets, places)
     names = sorted(streets)
     sid = {s: i for i, s in enumerate(names)}
 
@@ -930,6 +994,10 @@ def search_index(args):
             for b in ids:
                 if a != b:
                     corners.setdefault(a, {}).setdefault(b, q(lon, lat))
+
+    for a, b, lon, lat in more:
+        corners.setdefault(sid[a], {}).setdefault(sid[b], q(lon, lat))
+        corners.setdefault(sid[b], {}).setdefault(sid[a], q(lon, lat))
 
     def natural(n):
         digits = "".join(ch for ch in n if ch.isdigit())

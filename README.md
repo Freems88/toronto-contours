@@ -18,6 +18,7 @@ from open data. There are no accounts and no server: one `index.html` plus PMTil
 | Mississauga boundary | Statistics Canada, 2021 Census digital boundary file (census subdivision 3521005) | [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence) |
 | Cycling network | City of Toronto Open Data, *Cycling Network* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
 | Place search (addresses, corners, place names) | City of Toronto Open Data, *Address Points (Municipal)* and *Intersection File* | [Open Government Licence – Toronto](https://open.toronto.ca/open-data-license/) |
+| Mississauga addresses, corners and parks (place search) | City of Mississauga Open Data, *Address*, *Street Intersection Nodes* and *City Parks* | [City of Mississauga Terms of Use](https://mississauga.maps.arcgis.com/sharing/rest/content/items/961c790805c14d8da258ec91bf4117e3/data), which also bind anyone who takes the data from here |
 | Buried creeks ("lost rivers") and 1882 shoreline | Marcel Fortin, U of T Map & Data Library, with the Lost Rivers project and Geohistory-Géohistoire Canada: [*Lost Rivers -- Disappearing Rivers of Toronto*](https://doi.org/10.5683/SP2/2AHETH), Borealis, 2017 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | Depth to shale | Government of Ontario, [*Borehole*](https://data.ontario.ca/dataset/borehole) (historical, to 2012) and [*Well Records*](https://data.ontario.ca/dataset/well-records) (to July 2026) | [Open Government Licence – Ontario](https://www.ontario.ca/page/open-government-licence-ontario) |
 | Basemap | OpenFreeMap (OpenMapTiles schema, © OpenStreetMap contributors) | ODbL |
@@ -218,10 +219,10 @@ The map is visual, so the page also says the height of the ground in words.
   browser: about 60 KB per area the first time, nothing on plain taps. "About 112 m" is
   rounded to the metre; slope direction compares heights 40 m either side.
 - **Search index:** `make search` (`python contours.py search-index`) turns City of Toronto
-  address points (522k) and intersections (20k corners) into `site/data/search/`:
-  `index.json` (street and place names, 115 KB gzipped) loads when the search opens, then
-  each search reads one of 64 shards (about 50 KB gzipped) with house numbers and corners.
-  10 MB on disk in all. No geocoding service, no key, and searches never leave the browser.
+  address points (522k) and intersections (20k corners), and Mississauga's (150k addresses, 6k corners, its parks), into `site/data/search/`:
+  `index.json` (street and place names, 135 KB gzipped) loads when the search opens, then
+  each search reads one of 64 shards (about 70 KB gzipped) with house numbers and corners.
+  13 MB on disk in all. Mississauga's streets end in ", Mississauga", since many names are in both cities. No geocoding service, no key, and searches never leave the browser.
   `city.json` (15 KB) holds simplified outlines: `rings` is Toronto alone (`shale.py` reads it), `cover` is the whole map, used to say when a place is outside it. `python contours.py city-limits` rebuilds just that file.
 
 ## Hill volume (shovel button)
@@ -265,7 +266,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 
 ## Known limitations
 
-- **Toronto-only layers:** bike routes, buried creeks and the place search don't cover Mississauga.
+- **Toronto-only layers:** bike routes and buried creeks don't cover Mississauga.
 - **Lidar vintage:** the surface is spring 2023 in Toronto, and 2015 to 2023 in Mississauga (see above). Construction since then (new
   subdivisions, the Ontario Line, Port Lands re-naturalisation, the new Don mouth) isn't
   reflected.
@@ -294,7 +295,7 @@ See [HOSTING.md](HOSTING.md) for GitHub Pages and the Cloudflare R2 bucket and C
 | `bike_grades.pmtiles` (cycling network by grade, z10–16) | **3.1 MB** |
 | `lost_rivers.geojson` (buried creeks and 1882 shoreline) | **0.4 MB** |
 | `terrain.pmtiles` (3D, terrain-RGB WebP, 7 m, z8–13) | **10.6 MB** |
-| `search/` (place search index, 66 JSON files) | **10.4 MB** (4 MB gzipped); about 165 KB per first search |
+| `search/` (place search index, 66 JSON files) | **13.4 MB** (5 MB gzipped); about 205 KB per first search |
 | z/x/y directory export (uncompressed .pbf) | 59.6 MB in 6,976 files, largest tile 144 KB |
 | DTM download from HRDEM | about 3.8 GB (4,163 COG blocks) |
 | Intermediate rasters in `build/city/` | about 5.3 GB (safe to delete) |
